@@ -1,0 +1,39 @@
+# 🐾 ScaarasPicManager
+
+**Ordnung für deine Bildersammlung – kostenlos für Windows 10 und 11, auf Deutsch**
+
+### [⬇️ Programm herunterladen](../../releases/latest)
+
+![ScaarasPicManager](Vorstellung.png)
+
+## Das kann es
+
+- 🏷️ **Umbenennen:** ganze Ordner auf einmal, auch Videos
+- 📅 **Nach Datum sortieren:** in Ordner für Monate, Wochen oder Tage
+- 🔄 **Umwandeln:** in PNG, JPG, BMP, GIF oder TIFF. Animierte GIFs und WebPs werden nur umbenannt, damit die Bewegung erhalten bleibt
+- 🔍 **Duplikate finden:** auch ähnliche Bilder in anderer Größe oder anderem Format
+- 🖱️ **Rechtsklick-Menü:** Bilder direkt in Windows prüfen oder mit deinen Einstellungen ausschneiden und einfügen
+- ↩️ **Rückgängig:** Umbenennen, Umwandeln und Sortieren lassen sich zurücknehmen
+- 🎨 **5 Farben:** such dir deine an der Tatze aus
+
+![Funktionen](Funktionen.png)
+
+## Installieren
+
+1. [Hier](../../releases/latest) die `ScaarasPicManager.exe` herunterladen und starten
+2. Auf **Installieren** klicken, fertig
+
+Windows kann beim ersten Start warnen, weil das Programm keine gekaufte Signatur hat. Dann auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken.
+
+**Update:** ScaarasPicManager schließen, die neue `ScaarasPicManager.exe` starten und auf **Aktualisieren** klicken.
+
+**Entfernen:** in Windows unter „Installierte Apps“.
+
+## Gut zu wissen
+
+- Probier das Programm am besten zuerst mit ein paar Testbildern aus.
+- Ersetzte Originale und aussortierte Duplikate kommen in den Papierkorb. Leere ihn erst, wenn alles passt, denn „Rückgängig“ braucht sie.
+
+## Selbst bauen
+
+Alle Dateien herunterladen und `Exe-erstellen.bat` starten. Es wird nur der Compiler gebraucht, der in Windows schon enthalten ist (.NET Framework 4).
