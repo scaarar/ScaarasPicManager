@@ -37,3 +37,7 @@ Windows kann beim ersten Start warnen, weil das Programm keine gekaufte Signatur
 ## Selbst bauen
 
 Alle Dateien herunterladen und `Exe-erstellen.bat` starten. Es wird nur der Compiler gebraucht, der in Windows schon enthalten ist (.NET Framework 4).
+
+## 🎁 Unterstützen
+
+Das Programm ist kostenlos. Wenn es dir gefällt und du mir eine Freude machen möchtest, freue ich mich über einen [Amazon-Gutschein](https://www.amazon.de/Digitaler-Amazon-Gutschein-Blaues-Amazon/dp/B07Q1JNC7R?th=1&gpo=50). Das ist natürlich völlig freiwillig. Schreib mir vorher kurz auf Discord, dann bekommst du die E-Mail-Adresse dafür.
