@@ -4,6 +4,8 @@
 
 ### [⬇️ Programm herunterladen](../../releases/latest)
 
+🌐 Meine Webseite: [scaarar.github.io](https://scaarar.github.io)
+
 ![ScaarasPicManager](Vorstellung.png)
 
 ## Das kann es
