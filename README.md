@@ -6,7 +6,7 @@
 
 🌐 Meine Webseite: [scaarar.github.io](https://scaarar.github.io)
 
-![ScaarasPicManager](Vorstellung.png)
+![ScaarasPicManager](bilder/Vorstellung.png)
 
 ## Das kann es
 
@@ -18,7 +18,7 @@
 - ↩️ **Rückgängig:** Umbenennen, Umwandeln und Sortieren lassen sich zurücknehmen
 - 🎨 **5 Farben:** such dir deine an der Tatze aus
 
-![Funktionen](Funktionen.png)
+![Funktionen](bilder/Funktionen.png)
 
 ## Installieren
 
@@ -38,7 +38,7 @@ Windows kann beim ersten Start warnen, weil das Programm keine gekaufte Signatur
 
 ## Selbst bauen
 
-Alle Dateien herunterladen und `Exe-erstellen.bat` starten. Es wird nur der Compiler gebraucht, der in Windows schon enthalten ist (.NET Framework 4).
+Alle Dateien herunterladen und im Ordner `Quellcode` die `Exe-erstellen.bat` starten. Es wird nur der Compiler gebraucht, der in Windows schon enthalten ist (.NET Framework 4).
 
 ## 💬 Fragen, Fehler, Ideen
 
