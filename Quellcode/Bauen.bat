@@ -10,5 +10,5 @@ if not exist "%CSC%" (
 )
 for %%I in ("%CSC%") do set "CSCDIR=%%~dpI"
 taskkill /im ScaarasPicManager.exe /f >nul 2>&1
-"%CSC%" /nologo /target:winexe /out:..\ScaarasPicManager.exe /win32icon:Schneeleopard.ico /resource:sticker.png,sticker.png /lib:"%CSCDIR%WPF" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:PresentationCore.dll /reference:WindowsBase.dll /reference:System.Xaml.dll /reference:Microsoft.VisualBasic.dll ScaarasPicManager.cs
+"%CSC%" /nologo /target:winexe /out:..\ScaarasPicManager.exe /win32icon:ScaarasPicManager.ico /resource:sticker.png,sticker.png /lib:"%CSCDIR%WPF" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:PresentationCore.dll /reference:WindowsBase.dll /reference:System.Xaml.dll /reference:Microsoft.VisualBasic.dll ScaarasPicManager.cs
 exit /b %errorlevel%
