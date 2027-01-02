@@ -11,6 +11,107 @@ using System.Text;
 using System.Windows.Media.Imaging;
 using System.Windows.Forms;
 
+// Steht in den Dateieigenschaften; die Update-Suche prueft daran die heruntergeladene Datei
+[assembly: AssemblyFileVersion(MainForm.AppVersion)]
+
+// Sprache Deutsch/Englisch. Jeder sichtbare Text steht als L.T("deutsch", "english") im Programm.
+static class L
+{
+    static readonly Dictionary<string, string> toEn = new Dictionary<string, string>(), toDe = new Dictionary<string, string>();
+    public static readonly string CfgPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScaarasPicManager.cfg");   // muss vor Load() stehen
+    public static bool En = Load();
+
+    // gespeicherte Wahl, sonst die Sprache von Windows
+    static bool Load()
+    {
+        try
+        {
+            foreach (string l in File.ReadAllLines(CfgPath)) if (l.StartsWith("lang=")) return l == "lang=en";
+        }
+        catch { }
+        return System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "de";
+    }
+
+    public static string T(string de, string en)
+    {
+        lock (toEn)
+        {
+            toEn[de] = en;
+            toDe[en] = de;
+        }
+        return En ? en : de;
+    }
+
+    // Schon angezeigten Text in die jetzige Sprache uebertragen (unbekannte Texte, z.B. Ordnerpfade, bleiben wie sie sind)
+    public static string Swap(string text)
+    {
+        string r;
+        lock (toEn) return text != null && (En ? toEn : toDe).TryGetValue(text, out r) ? r : text;
+    }
+}
+
+// Flagge zum Umschalten der Sprache (wie bei Pixel Refresh); die gewaehlte leuchtet
+class Flag : Control
+{
+    public bool English;
+    public Color Accent = Color.White, Edge = Color.Gray, Back = Color.Black;
+    public event EventHandler Picked;
+    bool hover;
+
+    public Flag()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+        Cursor = Cursors.Hand;
+        AccessibleRole = AccessibleRole.PushButton;
+    }
+
+    void Pick() { if (Picked != null) Picked(this, EventArgs.Empty); }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left && ClientRectangle.Contains(e.Location)) Pick(); base.OnMouseUp(e); }
+    protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) Pick(); base.OnKeyDown(e); }
+    protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+    protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        float w = Width, h = Height;
+        bool active = English == L.En, hot = hover || Focused;
+        if (English)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.FromArgb(1, 33, 105));
+            Color red = Color.FromArgb(200, 16, 46);
+            Cross(g, Color.White, h * 0.22f, true); Cross(g, red, h * 0.09f, true);
+            Cross(g, Color.White, h * 0.36f, false); Cross(g, red, h * 0.2f, false);
+            g.SmoothingMode = SmoothingMode.None;
+        }
+        else
+        {
+            g.Clear(Color.Black);
+            using (Brush b = new SolidBrush(Color.FromArgb(221, 0, 0))) g.FillRectangle(b, 0, h / 3, w, h / 3 + 1);
+            using (Brush b = new SolidBrush(Color.FromArgb(255, 206, 0))) g.FillRectangle(b, 0, h * 2 / 3, w, h / 3 + 1);
+        }
+        if (!active) using (Brush b = new SolidBrush(Color.FromArgb(hot ? 60 : 150, Back))) g.FillRectangle(b, 0, 0, w, h);
+        using (Pen pen = new Pen(active ? Accent : hot ? UI.Mix(Edge, Accent, 0.6) : Edge, 2))
+        {
+            pen.Alignment = PenAlignment.Inset;
+            g.DrawRectangle(pen, 0, 0, Width, Height);
+        }
+    }
+
+    void Cross(Graphics g, Color c, float size, bool diagonal)
+    {
+        float w = Width, h = Height;
+        using (Pen p = new Pen(c, size))
+        {
+            if (diagonal) { g.DrawLine(p, 0, 0, w, h); g.DrawLine(p, 0, h, w, 0); }
+            else { g.DrawLine(p, w / 2, 0, w / 2, h); g.DrawLine(p, 0, h / 2, w, h / 2); }
+        }
+    }
+}
+
 static class UI
 {
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
@@ -588,7 +689,7 @@ class SubfolderForm : Form
 
     public SubfolderForm(List<string[]> rows, Color bg, Color panel, Color accent, Color fg, Icon icon)
     {
-        Text = "Namen pro Ordner";
+        Text = L.T("Namen pro Ordner", "Names per folder");
         ClientSize = new Size(620, 460);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -601,9 +702,9 @@ class SubfolderForm : Form
         if (icon != null) Icon = icon;
 
         Label info = new Label();
-        info.Text = "Jeder Ordner bekommt seinen eigenen Namen f\u00fcr die Bilder und Videos, die direkt darin liegen. " +
-                    "Standard ist der Ordnername. Entferne das H\u00e4kchen bei Ordnern, die \u00fcbersprungen werden sollen. " +
-                    "Deine Eingaben werden gespeichert.";
+        info.Text = L.T("Jeder Ordner bekommt seinen eigenen Namen f\u00fcr die Bilder und Videos, die direkt darin liegen. ", "Each folder gets its own name for the images and videos that are directly inside it. ") +
+                    L.T("Standard ist der Ordnername. Entferne das H\u00e4kchen bei Ordnern, die \u00fcbersprungen werden sollen. ", "The default is the folder name. Untick any folders that should be skipped. ") +
+                    L.T("Deine Eingaben werden gespeichert.", "Your entries are saved.");
         info.Location = new Point(15, 12);
         info.Size = new Size(590, 52);
         info.ForeColor = fg;
@@ -637,7 +738,7 @@ class SubfolderForm : Form
         grid.Columns.Add(cUse);
 
         DataGridViewTextBoxColumn cFolder = new DataGridViewTextBoxColumn();
-        cFolder.HeaderText = "Ordner";
+        cFolder.HeaderText = L.T("Ordner", "Folder");
         cFolder.ReadOnly = true;
         cFolder.FillWeight = 55;
         cFolder.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
@@ -650,7 +751,7 @@ class SubfolderForm : Form
         grid.Columns.Add(cName);
 
         DataGridViewTextBoxColumn cCount = new DataGridViewTextBoxColumn();
-        cCount.HeaderText = "Dateien";
+        cCount.HeaderText = L.T("Dateien", "Files");
         cCount.ReadOnly = true;
         cCount.Width = 70;
         cCount.AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
@@ -668,7 +769,7 @@ class SubfolderForm : Form
         Controls.Add(grid);
         UI.DarkScroll(grid);
 
-        Button btnAll = MakeBtn("Alle an/aus", 15, 405, 120, 38, panel, fg, accent);
+        Button btnAll = MakeBtn(L.T("Alle an/aus", "All on/off"), 15, 405, 120, 38, panel, fg, accent);
         btnAll.Click += delegate
         {
             grid.EndEdit();
@@ -678,7 +779,7 @@ class SubfolderForm : Form
             foreach (DataGridViewRow row in grid.Rows) row.Cells[0].Value = anyOff;
         };
 
-        Button btnReset = MakeBtn("Name = Ordnername", 145, 405, 170, 38, panel, fg, accent);
+        Button btnReset = MakeBtn(L.T("Name = Ordnername", "Name = folder name"), 145, 405, 170, 38, panel, fg, accent);
         btnReset.Click += delegate
         {
             grid.EndEdit();
@@ -686,11 +787,11 @@ class SubfolderForm : Form
                 row.Cells[2].Value = MainForm.SanitizeName(Path.GetFileName((string)row.Tag));
         };
 
-        Button btnCancel = MakeBtn("Abbrechen", 325, 405, 105, 38, panel, fg, accent);
+        Button btnCancel = MakeBtn(L.T("Abbrechen", "Cancel"), 325, 405, 105, 38, panel, fg, accent);
         btnCancel.DialogResult = DialogResult.Cancel;
         CancelButton = btnCancel;
 
-        Button btnOk = MakeBtn("Namen \u00fcbernehmen", 430, 405, 175, 38, accent, bg, accent);
+        Button btnOk = MakeBtn(L.T("Namen \u00fcbernehmen", "Apply names"), 430, 405, 175, 38, accent, bg, accent);
         btnOk.Font = new Font("Segoe UI", 10, FontStyle.Bold);
         btnOk.Click += delegate { Confirm(); };
         AcceptButton = btnOk;
@@ -738,13 +839,13 @@ class SubfolderForm : Form
             {
                 if (use)
                 {
-                    MessageBox.Show("Bitte gib f\u00fcr den Ordner \"" + Convert.ToString(row.Cells[1].Value) +
-                                    "\" einen Namen ein oder entferne das H\u00e4kchen.",
-                                    "Name fehlt", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(L.T("Bitte gib f\u00fcr den Ordner \"", "Please enter a name for the folder \"") + Convert.ToString(row.Cells[1].Value) +
+                                    L.T("\" einen Namen ein oder entferne das H\u00e4kchen.", "\" or untick it."),
+                                    L.T("Name fehlt", "Name missing"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 name = MainForm.SanitizeName(Path.GetFileName(((string)row.Tag).TrimEnd('\\')));
-                if (name.Length == 0) name = "Bild";
+                if (name.Length == 0) name = L.T("Bild", "Image");
             }
             chosen.Add(new string[] { (string)row.Tag, name, use ? "1" : "0" });
         }
@@ -881,7 +982,7 @@ class DupForm : Form
         }
         int baseTop = checkMode ? 244 : 224;
         ch = baseTop + pathH + 72;
-        Text = exact ? "Doppelte Bilder gefunden" : "\u00c4hnliche Bilder gefunden";
+        Text = exact ? L.T("Doppelte Bilder gefunden", "Duplicate images found") : L.T("\u00c4hnliche Bilder gefunden", "Similar images found");
         ClientSize = new Size(1120, 740);
         MinimumSize = new Size(780, 540);
         StartPosition = FormStartPosition.CenterParent;
@@ -900,7 +1001,7 @@ class DupForm : Form
         Color darker = Color.FromArgb(Math.Max(0, panel.R - 14), Math.Max(0, panel.G - 14), Math.Max(0, panel.B - 14));
 
         Label title = new Label();
-        title.Text = checkMode ? "Duplikat gefunden!" : (exact ? "Doppelte Bilder gefunden!" : "\u00c4hnliche Bilder gefunden!");
+        title.Text = checkMode ? L.T("Duplikat gefunden!", "Duplicate found!") : (exact ? L.T("Doppelte Bilder gefunden!", "Duplicate images found!") : L.T("\u00c4hnliche Bilder gefunden!", "Similar images found!"));
         title.Font = new Font("Segoe UI", 18, FontStyle.Bold);
         title.ForeColor = accent;
         title.AutoSize = true;
@@ -910,12 +1011,12 @@ class DupForm : Form
 
         Label info = new Label();
         info.Text = (checkMode
-            ? "Das gepr\u00fcfte Bild gibt es schon im Ordner. In jeder Gruppe ist das gepr\u00fcfte Bild zum Entfernen vorgew\u00e4hlt, die leuchtenden Bilder sind die Fundstellen. Hat das gepr\u00fcfte Bild die h\u00f6here Aufl\u00f6sung, wirst du gefragt, ob du ersetzen willst. "
+            ? L.T("Das gepr\u00fcfte Bild gibt es schon im Ordner. In jeder Gruppe ist das gepr\u00fcfte Bild zum Entfernen vorgew\u00e4hlt, die leuchtenden Bilder sind die Fundstellen. Hat das gepr\u00fcfte Bild die h\u00f6here Aufl\u00f6sung, wirst du gefragt, ob du ersetzen willst. ", "The checked image already exists in the folder. In each group the checked image is preselected for removal, the glowing images are the matches. If the checked image has the higher resolution, you will be asked whether you want to replace. ")
             : exact
-            ? "Diese Dateien haben exakt denselben Inhalt. In jeder Gruppe bleibt die \u00e4lteste Datei erhalten (leuchtet), die neueren sind zum Entfernen markiert. Ist die neueste Datei h\u00f6her aufgel\u00f6st, wirst du gefragt, ob du ersetzen willst. "
-            : "Diese Bilder sehen gleich oder sehr \u00e4hnlich aus. In jeder Gruppe bleibt das \u00e4lteste Bild erhalten (leuchtet), die neueren sind zum Entfernen markiert. Hat das neueste Bild eine h\u00f6here Aufl\u00f6sung als das \u00e4lteste, wirst du gefragt, ob du ersetzen willst. ") +
-            "Etiketten: Highest Res = h\u00f6chste Aufl\u00f6sung, Oldest = fr\u00fchestes Erstellungsdatum. Doppelklick auf ein Bild \u00f6ffnet es, \"Im Ordner zeigen\" markiert es im Explorer." +
-            (totalGroups > groups.Count ? "  Angezeigt werden die ersten " + groups.Count + " von " + totalGroups + " Gruppen." : "");
+            ? L.T("Diese Dateien haben exakt denselben Inhalt. In jeder Gruppe bleibt die \u00e4lteste Datei erhalten (leuchtet), die neueren sind zum Entfernen markiert. Ist die neueste Datei h\u00f6her aufgel\u00f6st, wirst du gefragt, ob du ersetzen willst. ", "These files have exactly the same content. In each group the oldest file is kept (glowing), the newer ones are marked for removal. If the newest file has a higher resolution, you will be asked whether you want to replace. ")
+            : L.T("Diese Bilder sehen gleich oder sehr \u00e4hnlich aus. In jeder Gruppe bleibt das \u00e4lteste Bild erhalten (leuchtet), die neueren sind zum Entfernen markiert. Hat das neueste Bild eine h\u00f6here Aufl\u00f6sung als das \u00e4lteste, wirst du gefragt, ob du ersetzen willst. ", "These images look the same or very similar. In each group the oldest image is kept (glowing), the newer ones are marked for removal. If the newest image has a higher resolution than the oldest, you will be asked whether you want to replace. ")) +
+            L.T("Etiketten: Highest Res = h\u00f6chste Aufl\u00f6sung, Oldest = fr\u00fchestes Erstellungsdatum. Doppelklick auf ein Bild \u00f6ffnet es, \"Im Ordner zeigen\" markiert es im Explorer.", "Labels: Highest Res = highest resolution, Oldest = earliest creation date. Double-click an image to open it, \"Show in folder\" selects it in Explorer.") +
+            (totalGroups > groups.Count ? L.T("  Angezeigt werden die ersten ", "  Showing the first ") + groups.Count + L.T(" von ", " of ") + totalGroups + L.T(" Gruppen.", " groups.") : "");
         info.Location = new Point(20, 52);
         info.Size = new Size(1080, 54);
         info.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -946,12 +1047,12 @@ class DupForm : Form
                 });
             }
             Label head = new Label();
-            string kindText = exact ? "exakt gleich" : "\u00e4hnlich";
+            string kindText = exact ? L.T("exakt gleich", "exactly identical") : L.T("\u00e4hnlich", "similar");
             if (checkMode)
-                head.Text = "Gepr\u00fcftes Bild " + (gi + 1) + " von " + groups.Count + "   \u00b7   " +
-                            (g.Count - 1) + " Fundstelle(n)   \u00b7   " + kindText;
+                head.Text = L.T("Gepr\u00fcftes Bild ", "Checked image ") + (gi + 1) + L.T(" von ", " of ") + groups.Count + "   \u00b7   " +
+                            (g.Count - 1) + L.T(" Fundstelle(n)   \u00b7   ", " match(es)   \u00b7   ") + kindText;
             else
-                head.Text = "Gruppe " + (gi + 1) + " von " + groups.Count + "   \u00b7   " + g.Count + " Dateien   \u00b7   " + kindText;
+                head.Text = L.T("Gruppe ", "Group ") + (gi + 1) + L.T(" von ", " of ") + groups.Count + "   \u00b7   " + g.Count + L.T(" Dateien   \u00b7   ", " files   \u00b7   ") + kindText;
             head.Font = new Font("Segoe UI", 10, FontStyle.Bold);
             head.ForeColor = accent;
             head.AutoSize = true;
@@ -997,8 +1098,8 @@ class DupForm : Form
                 }
                 replaceOffer = foundIdx > 0 && pickPx > foundMax;
                 if (replaceOffer)
-                    offerText = "Das gepr\u00fcfte Bild hat eine h\u00f6here Aufl\u00f6sung (" + g[0].W + "\u00d7" + g[0].H +
-                                " statt " + g[foundIdx].W + "\u00d7" + g[foundIdx].H + "). Ersetzen? Es \u00fcbernimmt Ordner und Namen der Fundstelle, die alte Datei kommt in den Papierkorb.";
+                    offerText = L.T("Das gepr\u00fcfte Bild hat eine h\u00f6here Aufl\u00f6sung (", "The checked image has a higher resolution (") + g[0].W + "\u00d7" + g[0].H +
+                                L.T(" statt ", " instead of ") + g[foundIdx].W + "\u00d7" + g[foundIdx].H + L.T("). Ersetzen? Es \u00fcbernimmt Ordner und Namen der Fundstelle, die alte Datei kommt in den Papierkorb.", "). Replace? It takes over the folder and name of the match, the old file goes to the recycle bin.");
                 keepIdx = 0;
                 replacedIdx = foundIdx;
             }
@@ -1008,8 +1109,8 @@ class DupForm : Form
                 long newPx = (long)g[newestIdx].W * g[newestIdx].H;
                 replaceOffer = g.Count >= 2 && newPx > oldPx;
                 if (replaceOffer)
-                    offerText = "Das neueste Bild hat eine h\u00f6here Aufl\u00f6sung (" + g[newestIdx].W + "\u00d7" + g[newestIdx].H +
-                                " statt " + g[oldestIdx].W + "\u00d7" + g[oldestIdx].H + "). Ersetzen? Es \u00fcbernimmt Ordner und Namen des \u00e4ltesten, das alte kommt in den Papierkorb.";
+                    offerText = L.T("Das neueste Bild hat eine h\u00f6here Aufl\u00f6sung (", "The newest image has a higher resolution (") + g[newestIdx].W + "\u00d7" + g[newestIdx].H +
+                                L.T(" statt ", " instead of ") + g[oldestIdx].W + "\u00d7" + g[oldestIdx].H + L.T("). Ersetzen? Es \u00fcbernimmt Ordner und Namen des \u00e4ltesten, das alte kommt in den Papierkorb.", "). Replace? It takes over the folder and name of the oldest, the old one goes to the recycle bin.");
                 keepIdx = newestIdx;
             }
 
@@ -1037,7 +1138,7 @@ class DupForm : Form
                 banner.Controls.Add(bl);
 
                 Button yes = new RoundButton();
-                yes.Text = "Ja, ersetzen";
+                yes.Text = L.T("Ja, ersetzen", "Yes, replace");
                 yes.Location = new Point(575, 13);
                 yes.Size = new Size(130, 28);
                 yes.FlatStyle = FlatStyle.Flat;
@@ -1059,7 +1160,7 @@ class DupForm : Form
                 banner.Controls.Add(yes);
 
                 Button no = new RoundButton();
-                no.Text = "Nein, beide behalten";
+                no.Text = L.T("Nein, beide behalten", "No, keep both");
                 no.Location = new Point(713, 13);
                 no.Size = new Size(165, 28);
                 no.FlatStyle = FlatStyle.Flat;
@@ -1137,7 +1238,7 @@ class DupForm : Form
                 {
                     try { System.Diagnostics.Process.Start(path); } catch { }
                 };
-                tt.SetToolTip(pb, path + "\n(Doppelklick \u00f6ffnet das Bild)");
+                tt.SetToolTip(pb, path + L.T("\n(Doppelklick \u00f6ffnet das Bild)", "\n(double-click opens the image)"));
                 card.Controls.Add(pb);
                 pics.Add(pb);
 
@@ -1147,7 +1248,7 @@ class DupForm : Form
                 List<Color> bcol = new List<Color>();
                 if (checkMode)
                 {
-                    btxt.Add(ii.Role == 1 ? "Gepr\u00fcft" : "Schon da");
+                    btxt.Add(ii.Role == 1 ? L.T("Gepr\u00fcft", "Checked") : L.T("Schon da", "Existing"));
                     bcol.Add(ii.Role == 1 ? muted : accent);
                 }
                 if (hiRes) { btxt.Add("Highest Res"); bcol.Add(accent); }
@@ -1189,7 +1290,7 @@ class DupForm : Form
                 card.Controls.Add(dim);
 
                 Label dt = new Label();
-                dt.Text = "Erstellt: " + CreatedText(path);
+                dt.Text = L.T("Erstellt: ", "Created: ") + CreatedText(path);
                 dt.Location = new Point(10, 204);
                 dt.Size = new Size(CW - 20, 20);
                 dt.ForeColor = muted;
@@ -1222,7 +1323,7 @@ class DupForm : Form
                 card.Controls.Add(dir);
 
                 Button show = new RoundButton();
-                show.Text = "Im Ordner zeigen";
+                show.Text = L.T("Im Ordner zeigen", "Show in folder");
                 show.Location = new Point(10, ly + pathH + 4);
                 show.Size = new Size(CW - 20, 26);
                 show.FlatStyle = FlatStyle.Flat;
@@ -1238,7 +1339,7 @@ class DupForm : Form
                 chk.Accent = accent;
                 chk.Edge = UI.Mix(bg, Color.White, 0.24);
                 chk.Dark = bg;
-                chk.Text = "Entfernen";
+                chk.Text = L.T("Entfernen", "Remove");
                 chk.Checked = remove;
                 chk.Location = new Point(10, ly + pathH + 36);
                 chk.Size = new Size(CW - 20, 24);
@@ -1263,7 +1364,7 @@ class DupForm : Form
         Controls.Add(count);
 
         Button btnReset = new RoundButton();
-        btnReset.Text = "Vorauswahl zur\u00fccksetzen";
+        btnReset.Text = L.T("Vorauswahl zur\u00fccksetzen", "Reset selection");
         btnReset.Location = new Point(525, 696);
         btnReset.Size = new Size(200, 40);
         btnReset.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
@@ -1282,7 +1383,7 @@ class DupForm : Form
         Controls.Add(btnReset);
 
         Button btnCancel = new RoundButton();
-        btnCancel.Text = "Abbrechen";
+        btnCancel.Text = L.T("Abbrechen", "Cancel");
         btnCancel.Location = new Point(735, 696);
         btnCancel.Size = new Size(110, 40);
         btnCancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
@@ -1295,7 +1396,7 @@ class DupForm : Form
         CancelButton = btnCancel;
 
         Button btnOk = new RoundButton();
-        btnOk.Text = "Markierte in den Papierkorb";
+        btnOk.Text = L.T("Markierte in den Papierkorb", "Move marked to recycle bin");
         btnOk.Location = new Point(855, 696);
         btnOk.Size = new Size(250, 40);
         btnOk.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
@@ -1360,8 +1461,8 @@ class DupForm : Form
 
     static string CreatedText(string path)
     {
-        try { return File.GetCreationTime(path).ToString("dd.MM.yyyy HH:mm"); }
-        catch { return "unbekannt"; }
+        try { return File.GetCreationTime(path).ToString(L.T("dd.MM.yyyy HH:mm", "yyyy-MM-dd HH:mm")); }
+        catch { return L.T("unbekannt", "unknown"); }
     }
 
     static string FormatSize(long bytes)
@@ -1375,7 +1476,7 @@ class DupForm : Form
         int n = 0;
         foreach (List<CheckBox> row in checks)
             foreach (CheckBox c in row) if (c.Checked) n++;
-        count.Text = n + " Datei(en) zum Entfernen markiert";
+        count.Text = n + L.T(" Datei(en) zum Entfernen markiert", " file(s) marked for removal");
     }
 
     void Confirm()
@@ -1394,14 +1495,14 @@ class DupForm : Form
             }
             if (marked == checks[gi].Count)
             {
-                MessageBox.Show("In Gruppe " + (gi + 1) + " sind alle Bilder markiert. Mindestens ein Bild pro Gruppe muss bleiben.",
-                                "Hinweis", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(L.T("In Gruppe ", "In group ") + (gi + 1) + L.T(" sind alle Bilder markiert. Mindestens ein Bild pro Gruppe muss bleiben.", " all images are marked. At least one image per group has to stay."),
+                                L.T("Hinweis", "Note"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
         }
         if (remove.Count == 0)
         {
-            MessageBox.Show("Es ist nichts zum Entfernen markiert.", "Hinweis",
+            MessageBox.Show(L.T("Es ist nichts zum Entfernen markiert.", "Nothing is marked for removal."), L.T("Hinweis", "Note"),
                             MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
@@ -1539,13 +1640,15 @@ class ConfettiForm : Form
 
 public class MainForm : Form
 {
+    // Vor jeder Veroeffentlichung erhoehen; das Release auf GitHub muss dieselbe Nummer haben (z.B. v1.2)
+    internal const string AppVersion = "1.2";
+
     static readonly string[] Exts = { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".tif", ".tiff" };
-    public static readonly string[] Formats = { "Nicht umwandeln", "PNG", "JPG", "BMP", "GIF", "TIFF" };
-    static string CfgPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScaarasPicManager.cfg");
+    public static readonly string[] Formats = { L.T("Nicht umwandeln", "Don't convert"), "PNG", "JPG", "BMP", "GIF", "TIFF" };
+    static string CfgPath = L.CfgPath;
 
     // Farbvarianten
-    static readonly string[] ThemeNames = { "Eisblau", "Lila", "Waldgr\u00fcn", "Sonnenuntergang", "Rosa" };
+    static readonly string[] ThemeNames = { L.T("Eisblau", "Ice blue"), L.T("Lila", "Purple"), L.T("Waldgr\u00fcn", "Forest green"), L.T("Sonnenuntergang", "Sunset"), L.T("Rosa", "Pink") };
     static readonly Color[] ThemeBg = {
         Color.FromArgb(24, 27, 34), Color.FromArgb(28, 24, 38), Color.FromArgb(20, 30, 26),
         Color.FromArgb(34, 24, 24), Color.FromArgb(34, 24, 32) };
@@ -1567,13 +1670,16 @@ public class MainForm : Form
     Color EdgeCol = UI.Mix(ThemeBg[0], Color.White, 0.17);
     int theme = 0;
     PawPicker paw;
+    Label lblLang;
+    Flag flagDe, flagEn;
+    ToolTip hints;
 
     TextBox txtFolder, log;
     DarkCombo cmbMode, cmbFormat, cmbDup;
     int dupMode = 0;
     Dictionary<string, ImgInfo> hashCacheMem = null;
     Stepper numLen;
-    RoundButton btnGo, btnDup, btnNames, btnCheck, btnSort, btnUndo, btnUndoRename;
+    RoundButton btnGo, btnDup, btnNames, btnCheck, btnSort, btnUndo, btnUndoRename, btnUpdate;
     RoundButton[] tabButtons;
     Control[][] tabPages;          // welche Karten zu welchem Karteireiter gehoeren
     DarkCheck chkMonth, chkWeek, chkDay, chkDateName, chkSortSub, chkVideo, chkVideoDir;
@@ -1855,6 +1961,14 @@ public class MainForm : Form
             return;
         }
 
+        Flag fl = c as Flag;
+        if (fl != null)
+        {
+            fl.Accent = Accent; fl.Edge = EdgeCol; fl.Back = Bg;
+            fl.Invalidate();
+            return;
+        }
+
         DarkCheck dk = c as DarkCheck;
         if (dk != null)
         {
@@ -1960,18 +2074,25 @@ public class MainForm : Form
         title.Tag = "title";
 
         Label sub = new Label();
-        sub.Text = "Bilder und Videos umbenennen und nach Datum sortieren, Bilder umwandeln und Duplikate finden. Mit R\u00fcckg\u00e4ngig-Funktion und Rechtsklick-Men\u00fc.";
+        sub.Text = L.T("Bilder und Videos umbenennen und nach Datum sortieren, Bilder umwandeln und Duplikate finden. Mit R\u00fcckg\u00e4ngig-Funktion und Rechtsklick-Men\u00fc.", "Rename images and videos, sort them by date, convert images and find duplicates. With undo and right-click menu.");
         sub.Font = new Font("Segoe UI", 9.5f);
         sub.Location = new Point(170, 56);
-        sub.Size = new Size(240, 92);
+        sub.Size = new Size(240, 70);
         sub.BackColor = Color.Transparent;
         sub.Tag = "muted";
         Controls.Add(sub);
 
+        // Sprache
+        ToolTip tt = hints = new ToolTip();
+        lblLang = Lbl(this, L.T("Sprache:", "Language:"), 170, 130);
+        lblLang.Font = sub.Font;
+        flagDe = MakeFlag(false, "Deutsch");
+        flagEn = MakeFlag(true, "English");
+        PlaceFlags();
+
         // Farbwahl oben rechts
-        ToolTip tt = new ToolTip();
         Label choose = new Label();
-        choose.Text = "Choose Your Color";
+        choose.Text = L.T("W\u00e4hle deine Farbe", "Choose Your Color");
         choose.Font = new Font("Segoe UI Semibold", 9);
         choose.TextAlign = ContentAlignment.MiddleCenter;
         choose.BackColor = Color.Transparent;
@@ -1987,13 +2108,14 @@ public class MainForm : Form
         paw.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         paw.Picked += delegate(int idx) { ApplyTheme(idx); SaveConfig(); };
         Controls.Add(paw);
+        ActiveControl = paw;   // sonst waere beim Start eine Flagge ausgewaehlt und ein Tastendruck koennte die Sprache umstellen
 
         // ----- Karte: Ordner -----
-        CardPanel cardFolder = Card("ORDNER", "einfach ins Fenster ziehen, mit + weitere dazunehmen", 156, 64);
+        CardPanel cardFolder = Card(L.T("ORDNER", "FOLDER"), L.T("einfach ins Fenster ziehen, mit + weitere dazunehmen", "just drag it into the window, add more with +"), 156, 64);
         txtFolder = Field(cardFolder, 14, 28, 326, 30, false);
         txtFolder.Parent.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-        RoundButton btnBrowse = Btn(cardFolder, "W\u00e4hlen...", 386, 28, 100, 30, "btn");
+        RoundButton btnBrowse = Btn(cardFolder, L.T("W\u00e4hlen...", "Browse..."), 386, 28, 100, 30, "btn");
         btnBrowse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         btnBrowse.Click += delegate
         {
@@ -2008,7 +2130,7 @@ public class MainForm : Form
                 }
             }
         };
-        tt.SetToolTip(btnBrowse, "W\u00e4hlt einen Ordner aus (ersetzt die bisherige Auswahl)");
+        tt.SetToolTip(btnBrowse, L.T("W\u00e4hlt einen Ordner aus (ersetzt die bisherige Auswahl)", "Selects a folder (replaces the current selection)"));
 
         RoundButton btnAdd = Btn(cardFolder, "+", 348, 28, 30, 30, "btn");
         btnAdd.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -2016,25 +2138,25 @@ public class MainForm : Form
         {
             using (FolderBrowserDialog fb = new FolderBrowserDialog())
             {
-                fb.Description = "Weiteren Ordner dazunehmen (auch von einer anderen Festplatte)";
+                fb.Description = L.T("Weiteren Ordner dazunehmen (auch von einer anderen Festplatte)", "Add another folder (also from a different drive)");
                 if (fb.ShowDialog() == DialogResult.OK) AddFolder(fb.SelectedPath);
             }
         };
-        tt.SetToolTip(btnAdd, "Nimmt einen weiteren Ordner dazu, auch von einer anderen Festplatte");
+        tt.SetToolTip(btnAdd, L.T("Nimmt einen weiteren Ordner dazu, auch von einer anderen Festplatte", "Adds another folder, also from a different drive"));
         txtFolder.TextChanged += delegate
         {
             tt.SetToolTip(txtFolder, string.Join("\n", SplitFolders(txtFolder.Text).ToArray()));
         };
 
         // ----- Karte: Namensgebung -----
-        CardPanel cardNames = Card("NAMENSGEBUNG", "", 268, 70);
-        Lbl(cardNames, "Benennung", 148, 35);
+        CardPanel cardNames = Card(L.T("NAMENSGEBUNG", "NAMING"), "", 268, 70);
+        Lbl(cardNames, L.T("Benennung", "Naming"), 148, 35);
         cmbMode = Combo(cardNames, 218, 28, 124, 30);
-        cmbMode.Items.Add("Zufallscode");
-        cmbMode.Items.Add("Laufende Nr.");
+        cmbMode.Items.Add(L.T("Zufallscode", "Random"));
+        cmbMode.Items.Add(L.T("Laufende Nr.", "Numbered"));
         cmbMode.SelectedIndex = 0;
 
-        lblLen = Lbl(cardNames, "L\u00e4nge", 352, 35);
+        lblLen = Lbl(cardNames, L.T("L\u00e4nge", "Length"), 352, 35);
         numLen = new Stepper();
         numLen.Minimum = 1;
         numLen.Maximum = 32;
@@ -2050,48 +2172,48 @@ public class MainForm : Form
             if (!loading) numLen.Value = cmbMode.SelectedIndex == 1 ? 3 : 12;
         };
 
-        btnNames = Btn(cardNames, "Namen anpassen", 14, 28, 122, 30, "btn");
+        btnNames = Btn(cardNames, L.T("Namen anpassen", "Edit names"), 14, 28, 122, 30, "btn");
         btnNames.Click += delegate { EditNames(); };
-        tt.SetToolTip(btnNames, "Zeigt den Hauptordner und alle Unterordner. Jeder Ordner bekommt seinen eigenen Namen (Standard: der Ordnername).");
+        tt.SetToolTip(btnNames, L.T("Zeigt den Hauptordner und alle Unterordner. Jeder Ordner bekommt seinen eigenen Namen (Standard: der Ordnername).", "Shows the main folder and all subfolders. Each folder gets its own name (default: the folder name)."));
 
         // ----- Karte: Umwandlung -----
-        CardPanel cardConv = Card("UMWANDLUNG", "Original kommt danach in den Papierkorb", 346, 70);
-        Lbl(cardConv, "Umwandeln in", 14, 35);
+        CardPanel cardConv = Card(L.T("UMWANDLUNG", "CONVERSION"), L.T("Original kommt danach in den Papierkorb", "original goes to the recycle bin afterwards"), 346, 70);
+        Lbl(cardConv, L.T("Umwandeln in", "Convert to"), 14, 35);
         cmbFormat = Combo(cardConv, 104, 28, 200, 30);
         cmbFormat.Items.AddRange(Formats);
         cmbFormat.SelectedIndex = 0;
 
-        btnGo = Btn(this, "Los geht's!", 20, 424, 500, 44, "go");
+        btnGo = Btn(this, L.T("Los geht's!", "Let's go!"), 20, 424, 500, 44, "go");
         btnGo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         btnGo.Font = new Font("Segoe UI Semibold", 11.5f);
         btnGo.Radius = 10;
         btnGo.Click += delegate { Run(); };
-        tt.SetToolTip(btnGo, "Benennt die Bilder und Videos im Hauptordner und in allen Unterordnern, jeder Ordner mit seinem eigenen Namen.");
+        tt.SetToolTip(btnGo, L.T("Benennt die Bilder und Videos im Hauptordner und in allen Unterordnern, jeder Ordner mit seinem eigenen Namen.", "Renames the images and videos in the main folder and all subfolders, each folder with its own name."));
 
         btnUndoRename = Btn(this, "", 20, 473, 500, 28, "btn");
         btnUndoRename.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         btnUndoRename.Click += delegate { UndoLast(true); };
-        tt.SetToolTip(btnUndoRename, "Gibt den Bildern ihre alten Namen zur\u00fcck. Umgewandelte Bilder kommen in den Papierkorb, die Originale werden von dort zur\u00fcckgeholt.");
+        tt.SetToolTip(btnUndoRename, L.T("Gibt den Bildern ihre alten Namen zur\u00fcck. Umgewandelte Bilder kommen in den Papierkorb, die Originale werden von dort zur\u00fcckgeholt.", "Gives the images their old names back. Converted images go to the recycle bin and the originals are restored from there."));
 
         // ----- Karte: Duplikatsuche -----
-        CardPanel cardDup = Card("DUPLIKATSUCHE", "", 508, 108);
+        CardPanel cardDup = Card(L.T("DUPLIKATSUCHE", "DUPLICATE SEARCH"), "", 508, 108);
         cmbDup = Combo(cardDup, 14, 28, 472, 30);
         cmbDup.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        cmbDup.Items.Add("Exakt (nur identische Dateien)");
-        cmbDup.Items.Add("\u00c4hnlich \u2013 streng (anderes Format/Gr\u00f6\u00dfe)");
-        cmbDup.Items.Add("\u00c4hnlich \u2013 normal");
-        cmbDup.Items.Add("\u00c4hnlich \u2013 locker (auch leicht bearbeitet)");
+        cmbDup.Items.Add(L.T("Exakt (nur identische Dateien)", "Exact (identical files only)"));
+        cmbDup.Items.Add(L.T("\u00c4hnlich \u2013 streng (anderes Format/Gr\u00f6\u00dfe)", "Similar \u2013 strict (different format/size)"));
+        cmbDup.Items.Add(L.T("\u00c4hnlich \u2013 normal", "Similar \u2013 normal"));
+        cmbDup.Items.Add(L.T("\u00c4hnlich \u2013 locker (auch leicht bearbeitet)", "Similar \u2013 loose (also slightly edited)"));
         cmbDup.SelectedIndex = Math.Min(Math.Max(dupMode, 0), 3);
-        tt.SetToolTip(cmbDup, "Exakt: findet nur Dateien mit identischem Inhalt. \u00c4hnlich: erkennt dasselbe Bild auch in anderem Format oder anderer Gr\u00f6\u00dfe. Je lockerer, desto mehr Treffer (und mehr falsche).");
+        tt.SetToolTip(cmbDup, L.T("Exakt: findet nur Dateien mit identischem Inhalt. \u00c4hnlich: erkennt dasselbe Bild auch in anderem Format oder anderer Gr\u00f6\u00dfe. Je lockerer, desto mehr Treffer (und mehr falsche).", "Exact: only finds files with identical content. Similar: also recognizes the same image in a different format or size. The looser, the more matches (and the more wrong ones)."));
 
-        btnDup = Btn(cardDup, "Duplikate", 14, 68, 230, 32, "go");
+        btnDup = Btn(cardDup, L.T("Duplikate", "Duplicates"), 14, 68, 230, 32, "go");
         btnDup.Click += delegate { FindDuplicates(); };
-        tt.SetToolTip(btnDup, "Sucht im Hauptordner und allen Unterordnern nach doppelten Bildern");
+        tt.SetToolTip(btnDup, L.T("Sucht im Hauptordner und allen Unterordnern nach doppelten Bildern", "Searches the main folder and all subfolders for duplicate images"));
 
-        btnCheck = Btn(cardDup, "Bild pr\u00fcfen", 256, 68, 230, 32, "go");
+        btnCheck = Btn(cardDup, L.T("Bild pr\u00fcfen", "Check image"), 256, 68, 230, 32, "go");
         btnCheck.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         btnCheck.Click += delegate { CheckImages(); };
-        tt.SetToolTip(btnCheck, "W\u00e4hle einzelne Bilder von irgendwo aus und pr\u00fcfe, ob es sie schon im Ordner (mit allen Unterordnern) gibt");
+        tt.SetToolTip(btnCheck, L.T("W\u00e4hle einzelne Bilder von irgendwo aus und pr\u00fcfe, ob es sie schon im Ordner (mit allen Unterordnern) gibt", "Pick individual images from anywhere and check whether they already exist in the folder (including all subfolders)"));
 
         BuildSortPage(tt, cardNames, cardConv, cardDup);
 
@@ -2106,13 +2228,19 @@ public class MainForm : Form
         log.Parent.Tag = "logfield";
         UI.DarkScroll(log);
 
+        btnUpdate = Btn(this, L.T("Nach Updates suchen", "Check for updates"), 185, 730, 170, 26, "btn");
+        btnUpdate.Font = new Font("Segoe UI Semibold", 9);
+        btnUpdate.Anchor = AnchorStyles.Bottom;
+        btnUpdate.Click += delegate { CheckUpdate(); };
+        tt.SetToolTip(btnUpdate, L.T("Schaut auf GitHub nach, ob es eine neuere Version gibt, und installiert sie auf Wunsch", "Checks GitHub for a newer version and installs it if you like"));
+
         Label footer = new Label();
-        footer.Text = "Schneeleopard-Edition";
+        footer.Text = "Version " + AppVersion;
         footer.Font = new Font("Segoe UI", 9, FontStyle.Italic);
         footer.TextAlign = ContentAlignment.MiddleCenter;
         footer.BackColor = Color.Transparent;
-        footer.Location = new Point(0, 740);
-        footer.Size = new Size(540, 24);
+        footer.Location = new Point(140, 757);
+        footer.Size = new Size(260, 20);
         footer.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
         footer.Tag = "muted";
         Controls.Add(footer);
@@ -2162,6 +2290,64 @@ public class MainForm : Form
         Activated += delegate { if (!busyNow) UpdateUndo(); };
     }
 
+    // ---------- Sprache ----------
+
+    Flag MakeFlag(bool english, string name)
+    {
+        Flag f = new Flag();
+        f.English = english;
+        f.Size = new Size(27, 18);
+        f.AccessibleName = name;
+        f.Picked += delegate { SetLanguage(english); };
+        hints.SetToolTip(f, name);
+        Controls.Add(f);
+        return f;
+    }
+
+    void PlaceFlags()
+    {
+        flagDe.Location = new Point(lblLang.Left + lblLang.PreferredWidth + 6, 130);
+        flagEn.Location = new Point(flagDe.Right + 6, 130);
+    }
+
+    void SetLanguage(bool english)
+    {
+        if (busyNow || L.En == english) return;
+        L.En = english;
+        SuspendLayout();
+        SwapTexts(this);
+        for (int i = 0; i < ThemeNames.Length; i++) ThemeNames[i] = L.Swap(ThemeNames[i]);
+        ShowVideoHint();
+        PlaceFlags();
+        UpdateUndo();
+        UpdateExample();
+        ResumeLayout();
+        Invalidate(true);
+        SaveConfig();
+        try { if (SamePath(Application.ExecutablePath, InstalledExe) && MenuInstalled()) SetMenu(true); } catch { }   // Rechtsklick-Menue
+    }
+
+    void SwapTexts(Control host)
+    {
+        foreach (Control c in host.Controls)
+        {
+            if (c is TextBox) continue;   // Eingaben und Meldungsfeld
+            string tip = hints.GetToolTip(c);
+            if (tip.Length > 0) hints.SetToolTip(c, L.Swap(tip));
+            DarkCombo combo = c as DarkCombo;
+            CardPanel card = c as CardPanel;
+            if (combo != null) { for (int i = 0; i < combo.Items.Count; i++) combo.Items.list[i] = L.Swap(combo.Items.list[i]); }
+            else if (card != null) { card.Title = L.Swap(card.Title); card.Hint = L.Swap(card.Hint); }
+            else if (c.Text.Length > 0) c.Text = L.Swap(c.Text);
+            SwapTexts(c);
+        }
+    }
+
+    void ShowVideoHint()
+    {
+        hints.SetToolTip(chkVideo, L.T("Videos kommen in dieselben Datumsordner wie die Bilder (", "Videos go into the same date folders as the images (") + string.Join(" ", VideoExts).Replace(".", "") + ")");
+    }
+
     // ---------- Karteikarte "Nach Datum sortieren" ----------
 
     DarkCheck Check(Control host, string text, int x, int y, int w, bool on)
@@ -2180,18 +2366,18 @@ public class MainForm : Form
     {
         string[] v = (setSort + ",0,0").Split(',');   // aeltere Einstellungen haben die Video-Felder noch nicht
 
-        CardPanel cardDirs = Card("ORDNER ANLEGEN F\u00dcR", "Wochen gibt es nur zusammen mit Monaten", 268, 92);
-        chkMonth = Check(cardDirs, "Monate", 14, 28, 140, v[0] == "1");
-        chkWeek = Check(cardDirs, "Wochen", 170, 28, 140, v[0] == "1" && v[1] == "1");
+        CardPanel cardDirs = Card(L.T("ORDNER ANLEGEN F\u00dcR", "CREATE FOLDERS FOR"), L.T("Wochen gibt es nur zusammen mit Monaten", "weeks are only available together with months"), 268, 92);
+        chkMonth = Check(cardDirs, L.T("Monate", "Months"), 14, 28, 140, v[0] == "1");
+        chkWeek = Check(cardDirs, L.T("Wochen", "Weeks"), 170, 28, 140, v[0] == "1" && v[1] == "1");
         chkWeek.Enabled = chkMonth.Checked;
-        tt.SetToolTip(chkWeek, "Teilt jeden Monat in 4 Wochen: 1.-7., 8.-14., 15.-21. und 22. bis Monatsende");
+        tt.SetToolTip(chkWeek, L.T("Teilt jeden Monat in 4 Wochen: 1.-7., 8.-14., 15.-21. und 22. bis Monatsende", "Splits each month into 4 weeks: 1-7, 8-14, 15-21 and 22 to the end of the month"));
         chkMonth.CheckedChanged += delegate
         {
             if (!chkMonth.Checked) chkWeek.Checked = false;
             chkWeek.Enabled = chkMonth.Checked;
             StyleControl(chkWeek);
         };
-        chkDay = Check(cardDirs, "Tage", 326, 28, 140, v[2] == "1");
+        chkDay = Check(cardDirs, L.T("Tage", "Days"), 326, 28, 140, v[2] == "1");
         lblExample = Lbl(cardDirs, "", 14, 63);
         lblExample.AutoSize = false;
         lblExample.AutoEllipsis = true;
@@ -2199,23 +2385,23 @@ public class MainForm : Form
         lblExample.Size = new Size(472, 20);
         lblExample.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
-        CardPanel cardOpt = Card("OPTIONEN", "", 368, 128);
-        Lbl(cardOpt, "Datum", 14, 35);
+        CardPanel cardOpt = Card(L.T("OPTIONEN", "OPTIONS"), "", 368, 128);
+        Lbl(cardOpt, L.T("Datum", "Date"), 14, 35);
         cmbDate = Combo(cardOpt, 64, 28, 422, 30);
         cmbDate.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        cmbDate.Items.Add("Erstellungsdatum der Datei (wie im Explorer)");
-        cmbDate.Items.Add("Aufnahmedatum, sonst Erstellungsdatum");
+        cmbDate.Items.Add(L.T("Erstellungsdatum der Datei (wie im Explorer)", "File creation date (as in Explorer)"));
+        cmbDate.Items.Add(L.T("Aufnahmedatum, sonst Erstellungsdatum", "Date taken, otherwise creation date"));
         cmbDate.SelectedIndex = v[5] == "1" ? 1 : 0;
-        tt.SetToolTip(cmbDate, "Das Erstellungsdatum einer Datei kann sich beim Kopieren \u00e4ndern. Fotos und Videos von Kamera oder Handy haben oft zus\u00e4tzlich ein Aufnahmedatum gespeichert.");
-        chkDateName = Check(cardOpt, "Datum vor den Dateinamen", 14, 64, 236, v[3] == "1");
-        tt.SetToolTip(chkDateName, "Setzt Datum und Uhrzeit vor den Dateinamen. Dann stehen die Bilder auch bei Sortierung nach Namen in der richtigen Reihenfolge, auch ganz ohne Ordner.");
-        chkSortSub = Check(cardOpt, "Auch Unterordner sortieren", 256, 64, 230, v[4] == "1");
-        tt.SetToolTip(chkSortSub, "Jeder Unterordner wird f\u00fcr sich sortiert. Die Bilder verschiedener Unterordner werden nicht vermischt.");
+        tt.SetToolTip(cmbDate, L.T("Das Erstellungsdatum einer Datei kann sich beim Kopieren \u00e4ndern. Fotos und Videos von Kamera oder Handy haben oft zus\u00e4tzlich ein Aufnahmedatum gespeichert.", "A file's creation date can change when it is copied. Photos and videos from a camera or phone often also have the date they were taken stored inside."));
+        chkDateName = Check(cardOpt, L.T("Datum vor den Dateinamen", "Date before the file name"), 14, 64, 236, v[3] == "1");
+        tt.SetToolTip(chkDateName, L.T("Setzt Datum und Uhrzeit vor den Dateinamen. Dann stehen die Bilder auch bei Sortierung nach Namen in der richtigen Reihenfolge, auch ganz ohne Ordner.", "Puts date and time in front of the file name. That way the images are in the right order even when sorted by name, and even without any folders."));
+        chkSortSub = Check(cardOpt, L.T("Auch Unterordner sortieren", "Sort subfolders too"), 256, 64, 230, v[4] == "1");
+        tt.SetToolTip(chkSortSub, L.T("Jeder Unterordner wird f\u00fcr sich sortiert. Die Bilder verschiedener Unterordner werden nicht vermischt.", "Each subfolder is sorted on its own. Images from different subfolders are not mixed."));
 
-        chkVideo = Check(cardOpt, "Auch Videos sortieren", 14, 94, 236, v[6] == "1");
-        tt.SetToolTip(chkVideo, "Videos kommen in dieselben Datumsordner wie die Bilder (" + string.Join(" ", VideoExts).Replace(".", "") + ")");
-        chkVideoDir = Check(cardOpt, "Videos in Extra-Ordner", 256, 94, 230, v[7] == "1");
-        tt.SetToolTip(chkVideoDir, "Legt in jedem Datumsordner einen Unterordner \"Videos\" an. Geht nur zusammen mit \"Auch Videos sortieren\" und Monaten oder Tagen.");
+        chkVideo = Check(cardOpt, L.T("Auch Videos sortieren", "Sort videos too"), 14, 94, 236, v[6] == "1");
+        ShowVideoHint();
+        chkVideoDir = Check(cardOpt, L.T("Videos in Extra-Ordner", "Videos in separate folder"), 256, 94, 230, v[7] == "1");
+        tt.SetToolTip(chkVideoDir, L.T("Legt in jedem Datumsordner einen Unterordner \"Videos\" an. Geht nur zusammen mit \"Auch Videos sortieren\" und Monaten oder Tagen.", "Creates a subfolder \"Videos\" in each date folder. Only works together with \"Sort videos too\" and months or days."));
         EventHandler updVideo = delegate
         {
             bool can = chkVideo.Checked && (chkMonth.Checked || chkDay.Checked);
@@ -2228,7 +2414,7 @@ public class MainForm : Form
         chkDay.CheckedChanged += updVideo;
         updVideo(null, null);
 
-        btnSort = Btn(this, "Nach Datum sortieren", 20, 520, 500, 44, "go");
+        btnSort = Btn(this, L.T("Nach Datum sortieren", "Sort by date"), 20, 520, 500, 44, "go");
         btnSort.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         btnSort.Font = new Font("Segoe UI Semibold", 11.5f);
         btnSort.Radius = 10;
@@ -2237,7 +2423,7 @@ public class MainForm : Form
         btnUndo = Btn(this, "", 20, 572, 500, 28, "btn");
         btnUndo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         btnUndo.Click += delegate { UndoLast(false); };
-        tt.SetToolTip(btnUndo, "Bringt die Bilder der letzten Sortierung zur\u00fcck an ihren alten Platz und entfernt die daf\u00fcr angelegten Ordner, wenn sie leer sind");
+        tt.SetToolTip(btnUndo, L.T("Bringt die Bilder der letzten Sortierung zur\u00fcck an ihren alten Platz und entfernt die daf\u00fcr angelegten Ordner, wenn sie leer sind", "Moves the images of the last sorting back to where they were and removes the folders created for it if they are empty"));
         UpdateUndo();
 
         EventHandler upd = delegate { UpdateExample(); };
@@ -2247,8 +2433,8 @@ public class MainForm : Form
         chkDateName.CheckedChanged += upd;
         UpdateExample();
 
-        RoundButton t1 = Btn(this, "Verwalten", 20, 228, 246, 32, "btn");
-        RoundButton t2 = Btn(this, "Nach Datum sortieren", 274, 228, 246, 32, "btn");
+        RoundButton t1 = Btn(this, L.T("Verwalten", "Manage"), 20, 228, 246, 32, "btn");
+        RoundButton t2 = Btn(this, L.T("Nach Datum sortieren", "Sort by date"), 274, 228, 246, 32, "btn");
         t2.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         tabButtons = new RoundButton[] { t1, t2 };
         tabPages = new Control[][] {
@@ -2275,17 +2461,18 @@ public class MainForm : Form
         DateTime now = DateTime.Now;
         string dir = DateFolder(now, chkMonth.Checked, chkWeek.Checked, chkDay.Checked);
         if (dir.Length == 0 && !chkDateName.Checked)
-            lblExample.Text = "Ohne Ordner: unten \"Datum vor den Dateinamen\" ankreuzen";
+            lblExample.Text = L.T("Ohne Ordner: unten \"Datum vor den Dateinamen\" ankreuzen", "Without folders: tick \"Date before the file name\" below");
         else
-            lblExample.Text = "Beispiel: " + Path.Combine(dir, (chkDateName.Checked ? DatePrefix(now) : "") + "Bild.jpg");
+            lblExample.Text = L.T("Beispiel: ", "Example: ") + Path.Combine(dir, (chkDateName.Checked ? DatePrefix(now) : "") + L.T("Bild.jpg", "Image.jpg"));
     }
 
     static readonly System.Globalization.CultureInfo German = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+    static readonly System.Globalization.CultureInfo English = System.Globalization.CultureInfo.GetCultureInfo("en-US");
 
     static string DatePrefix(DateTime d) { return d.ToString("yyyy-MM-dd_HH-mm-ss_", System.Globalization.CultureInfo.InvariantCulture); }
 
-    static string MonthName(DateTime d) { return d.ToString("yyyy-MM MMMM", German); }
-    static string DayName(DateTime d) { return d.ToString("yyyy-MM-dd dddd", German); }
+    static string MonthName(DateTime d, bool en) { return d.ToString("yyyy-MM MMMM", en ? English : German); }
+    static string DayName(DateTime d, bool en) { return d.ToString("yyyy-MM-dd dddd", en ? English : German); }
 
 
     // Jeder Monat hat genau 4 Wochen; die vierte geht vom 22. bis zum Monatsende
@@ -2293,15 +2480,15 @@ public class MainForm : Form
     {
         int w = Math.Min((d.Day - 1) / 7, 3);
         int last = w == 3 ? DateTime.DaysInMonth(d.Year, d.Month) : w * 7 + 7;
-        return "Woche " + (w + 1) + " (" + (w * 7 + 1).ToString("00") + "-" + last.ToString("00") + ")";
+        return L.T("Woche ", "Week ") + (w + 1) + " (" + (w * 7 + 1).ToString("00") + "-" + last.ToString("00") + ")";
     }
 
     static string DateFolder(DateTime d, bool month, bool week, bool day)
     {
         string r = "";
-        if (month) r = Path.Combine(r, MonthName(d));
+        if (month) r = Path.Combine(r, MonthName(d, L.En));
         if (month && week) r = Path.Combine(r, WeekName(d));
-        if (day) r = Path.Combine(r, DayName(d));
+        if (day) r = Path.Combine(r, DayName(d, L.En));
         return r;
     }
 
@@ -2309,12 +2496,12 @@ public class MainForm : Form
     // (Kalenderwochen legte eine fruehere Version an, sie sollen weiter umsortiert werden koennen)
     static bool IsDateDir(string name)
     {
-        if (System.Text.RegularExpressions.Regex.IsMatch(name, "^([0-9]{4}-KW[0-9]{2}|Woche 1 \\(01-07\\)|Woche 2 \\(08-14\\)|Woche 3 \\(15-21\\)|Woche 4 \\(22-(28|29|30|31)\\))$")) return true;
+        if (System.Text.RegularExpressions.Regex.IsMatch(name, "^([0-9]{4}-KW[0-9]{2}|(Woche|Week) (1 \\(01-07\\)|2 \\(08-14\\)|3 \\(15-21\\)|4 \\(22-(28|29|30|31)\\)))$")) return true;
         DateTime d;
         if (name.Length > 8 && DateTime.TryParseExact(name.Substring(0, 7), "yyyy-MM", German,
-            System.Globalization.DateTimeStyles.None, out d) && name == MonthName(d)) return true;
+            System.Globalization.DateTimeStyles.None, out d) && (name == MonthName(d, false) || name == MonthName(d, true))) return true;
         return name.Length > 11 && DateTime.TryParseExact(name.Substring(0, 10), "yyyy-MM-dd", German,
-            System.Globalization.DateTimeStyles.None, out d) && name == DayName(d);
+            System.Globalization.DateTimeStyles.None, out d) && (name == DayName(d, false) || name == DayName(d, true));
     }
 
     static readonly string[] VideoExts = { ".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".wmv", ".mpg", ".mpeg", ".3gp", ".flv", ".mts", ".m2ts" };
@@ -2450,7 +2637,7 @@ public class MainForm : Form
                 if (!string.Equals(Path.Combine(dir, name), it[0], StringComparison.OrdinalIgnoreCase))
                     plan.Add(new string[] { it[0], dir, name });
             }
-            catch (Exception ex) { Log("Datum nicht lesbar: " + it[0] + " (" + ex.Message + ")"); }
+            catch (Exception ex) { Log(L.T("Datum nicht lesbar: ", "Date not readable: ") + it[0] + " (" + ex.Message + ")"); }
             done++;
             if (done % 20 == 0 || done == files.Count) SetProgress((double)done / files.Count);
         }
@@ -2504,7 +2691,7 @@ public class MainForm : Form
         return long.TryParse(batch[0].Substring(1), out ticks) ? ticks : 0;
     }
 
-    static string UndoDate(List<string> batch) { return new DateTime(UndoTicks(batch)).ToString("dd.MM.yyyy HH:mm"); }
+    static string UndoDate(List<string> batch) { return new DateTime(UndoTicks(batch)).ToString(L.T("dd.MM.yyyy HH:mm", "yyyy-MM-dd HH:mm")); }
 
     static bool HasConverted(List<string> batch) { return batch.Exists(delegate(string l) { return l.StartsWith("C|"); }); }
 
@@ -2520,7 +2707,7 @@ public class MainForm : Form
 
     static string UndoKind(bool rename, List<string> batch)
     {
-        return !rename ? "Sortierung" : HasMoved(batch) ? "Verschiebung" : HasConverted(batch) ? "Umwandlung" : "Umbenennung";
+        return !rename ? L.T("Sortierung", "sorting") : HasMoved(batch) ? L.T("Verschiebung", "move") : HasConverted(batch) ? L.T("Umwandlung", "conversion") : L.T("Umbenennung", "renaming");
     }
 
     void UpdateUndo()
@@ -2534,9 +2721,9 @@ public class MainForm : Form
         List<List<string>> all = new List<List<string>>();
         try { all = LoadUndo(rename ? RenameUndoPath : UndoPath); } catch { }
         b.Enabled = all.Count > 0;
-        if (all.Count == 0) { b.Text = "R\u00fcckg\u00e4ngig (noch nichts " + (rename ? "umbenannt)" : "sortiert)"); return; }
+        if (all.Count == 0) { b.Text = L.T("R\u00fcckg\u00e4ngig (noch nichts ", "Undo (nothing ") + (rename ? L.T("umbenannt)", "renamed yet)") : L.T("sortiert)", "sorted yet)")); return; }
         List<string> last = all[all.Count - 1];
-        b.Text = "R\u00fcckg\u00e4ngig: " + UndoKind(rename, last) + " vom " + UndoDate(last) + " (" + CountMoves(last) + " Dateien)";
+        b.Text = L.T("R\u00fcckg\u00e4ngig: ", "Undo: ") + UndoKind(rename, last) + L.T(" vom ", " from ") + UndoDate(last) + " (" + CountMoves(last) + L.T(" Dateien)", " files)");
     }
 
     void UndoLast(bool rename)
@@ -2548,28 +2735,28 @@ public class MainForm : Form
             List<List<string>> all = LoadUndo(file);
             if (all.Count == 0) { UpdateUndo(); return; }
             List<string> last = all[all.Count - 1];
-            string msg = "Die " + UndoKind(rename, last) + " vom " + UndoDate(last) + " r\u00fcckg\u00e4ngig machen?\n\n" + CountMoves(last) + " Datei(en) " +
-                (rename && HasMoved(last) ? "kommen zur\u00fcck an ihren alten Platz und bekommen ihren alten Namen." :
-                rename ? "bekommen ihren alten Namen." : "kommen zur\u00fcck an ihren alten Platz und bekommen ihren alten Namen. " +
-                "Die daf\u00fcr angelegten Ordner werden entfernt, wenn sie leer sind.");
+            string msg = L.T("Die ", "Undo the ") + UndoKind(rename, last) + L.T(" vom ", " from ") + UndoDate(last) + L.T(" r\u00fcckg\u00e4ngig machen?\n\n", "?\n\n") + CountMoves(last) + L.T(" Datei(en) ", " file(s) ") +
+                (rename && HasMoved(last) ? L.T("kommen zur\u00fcck an ihren alten Platz und bekommen ihren alten Namen.", "will be moved back to where they were and get their old names back.") :
+                rename ? L.T("bekommen ihren alten Namen.", "will get their old names back.") : L.T("kommen zur\u00fcck an ihren alten Platz und bekommen ihren alten Namen. ", "will be moved back to where they were and get their old names back. ") +
+                L.T("Die daf\u00fcr angelegten Ordner werden entfernt, wenn sie leer sind.", "The folders created for this are removed if they are empty."));
             if (HasConverted(last))
-                msg += "\n\nBei umgewandelten Bildern wird das Original aus dem Papierkorb zur\u00fcckgeholt, die umgewandelte Datei kommt daf\u00fcr in den Papierkorb.";
+                msg += L.T("\n\nBei umgewandelten Bildern wird das Original aus dem Papierkorb zur\u00fcckgeholt, die umgewandelte Datei kommt daf\u00fcr in den Papierkorb.", "\n\nFor converted images the original is restored from the recycle bin and the converted file goes there instead.");
             // Wurde danach noch das jeweils andere gemacht, stimmen die Pfade womoeglich nicht mehr
             List<List<string>> other = LoadUndo(rename ? UndoPath : RenameUndoPath);
             if (other.Count > 0 && UndoTicks(other[other.Count - 1]) > UndoTicks(last))
-                msg += "\n\nAchtung: Danach wurde noch " + (rename ? "nach Datum sortiert" : "umbenannt oder umgewandelt") +
-                    ". Waren das dieselben Bilder, dann mach bitte zuerst das r\u00fcckg\u00e4ngig (Karteikarte \"" +
-                    (rename ? "Nach Datum sortieren" : "Verwalten") + "\"), sonst werden sie nicht gefunden.";
-            if (MessageBox.Show(this, msg, "R\u00fcckg\u00e4ngig", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                msg += L.T("\n\nAchtung: Danach wurde noch ", "\n\nAttention: After that you also ") + (rename ? L.T("nach Datum sortiert", "sorted by date") : L.T("umbenannt oder umgewandelt", "renamed or converted")) +
+                    L.T(". Waren das dieselben Bilder, dann mach bitte zuerst das r\u00fcckg\u00e4ngig (Karteikarte \"", ". If those were the same images, please undo that first (tab \"") +
+                    (rename ? L.T("Nach Datum sortieren", "Sort by date") : L.T("Verwalten", "Manage")) + L.T("\"), sonst werden sie nicht gefunden.", "\"), otherwise they will not be found.");
+            if (MessageBox.Show(this, msg, L.T("R\u00fcckg\u00e4ngig", "Undo"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
-                Log("Abgebrochen.");
+                Log(L.T("Abgebrochen.", "Cancelled."));
                 return;
             }
             SetBusy(true);
             try { ApplyUndo(file, all); }
             finally { SetBusy(false); }
         }
-        catch (Exception ex) { Log("R\u00fcckg\u00e4ngig fehlgeschlagen: " + ex.Message); }
+        catch (Exception ex) { Log(L.T("R\u00fcckg\u00e4ngig fehlgeschlagen: ", "Undo failed: ") + ex.Message); }
     }
 
     // ----- Originale aus dem Papierkorb zurueckholen -----
@@ -2637,17 +2824,17 @@ public class MainForm : Form
         {
             if (new FileInfo(old).Length != size)
             {
-                Log("Bleibt umgewandelt, am alten Platz gibt es schon eine andere Datei: " + old);
+                Log(L.T("Bleibt umgewandelt, am alten Platz gibt es schon eine andere Datei: ", "Stays converted, there is already a different file in the old place: ") + old);
                 return false;
             }
         }
         else if (!RestoreFromBin(bin, old, size))
         {
-            Log("Bleibt umgewandelt, das Original ist nicht mehr im Papierkorb: " + old);
+            Log(L.T("Bleibt umgewandelt, das Original ist nicht mehr im Papierkorb: ", "Stays converted, the original is no longer in the recycle bin: ") + old);
             return false;
         }
-        if (!File.Exists(now)) Log("Original zur\u00fcckgeholt, die umgewandelte Datei wurde nicht gefunden: " + now);
-        else if (!Recycle(now)) Log("Original zur\u00fcckgeholt, die umgewandelte Datei konnte aber nicht in den Papierkorb: " + now);
+        if (!File.Exists(now)) Log(L.T("Original zur\u00fcckgeholt, die umgewandelte Datei wurde nicht gefunden: ", "Original restored, the converted file was not found: ") + now);
+        else if (!Recycle(now)) Log(L.T("Original zur\u00fcckgeholt, die umgewandelte Datei konnte aber nicht in den Papierkorb: ", "Original restored, but the converted file could not be moved to the recycle bin: ") + now);
         return true;
     }
     // Macht den letzten Vorgang in der Liste rueckgaengig
@@ -2670,18 +2857,18 @@ public class MainForm : Form
             try
             {
                 if (!Directory.Exists(Path.GetPathRoot(now)) || !Directory.Exists(Path.GetPathRoot(old)))
-                    throw new IOException("Festplatte nicht angeschlossen");
+                    throw new IOException(L.T("Festplatte nicht angeschlossen", "Drive not connected"));
                 if (conv)
                 {
                     if (UndoConvert(bin, old, now, long.Parse(p[3]))) ok++;
                 }
                 else if (!File.Exists(now))
                 {
-                    Log("Nicht mehr da (umbenannt, verschoben oder gel\u00f6scht): " + now);
+                    Log(L.T("Nicht mehr da (umbenannt, verschoben oder gel\u00f6scht): ", "No longer there (renamed, moved or deleted): ") + now);
                 }
                 else if (File.Exists(old))
                 {
-                    Log("Bleibt liegen, am alten Platz gibt es schon eine Datei mit dem Namen: " + now);
+                    Log(L.T("Bleibt liegen, am alten Platz gibt es schon eine Datei mit dem Namen: ", "Left where it is, there is already a file with that name in the old place: ") + now);
                 }
                 else
                 {
@@ -2694,7 +2881,7 @@ public class MainForm : Form
             catch (Exception ex)
             {
                 retry.Insert(0, batch[i]);
-                Log("Fehler bei " + now + ": " + ex.Message);
+                Log(L.T("Fehler bei ", "Error with ") + now + ": " + ex.Message);
             }
             done++;
             if (done % 10 == 0 || done == total) SetProgress((double)done / total);
@@ -2720,8 +2907,8 @@ public class MainForm : Form
         }
         SaveUndo(file, all);
         if (cacheChanged) SaveHashCache();
-        Log("R\u00fcckg\u00e4ngig gemacht: " + ok + " von " + total + " Datei(en) sind wieder wie vorher.");
-        if (retry.Count > 0) Log(retry.Count + " Datei(en) kannst du mit \"R\u00fcckg\u00e4ngig\" noch einmal versuchen.");
+        Log(L.T("R\u00fcckg\u00e4ngig gemacht: ", "Undone: ") + ok + L.T(" von ", " of ") + total + L.T(" Datei(en) sind wieder wie vorher.", " file(s) are back to how they were."));
+        if (retry.Count > 0) Log(retry.Count + L.T(" Datei(en) kannst du mit \"R\u00fcckg\u00e4ngig\" noch einmal versuchen.", " file(s) can be tried again with \"Undo\"."));
     }
 
     bool MoveInCache(string from, string to)
@@ -2749,7 +2936,7 @@ public class MainForm : Form
         }
         catch (Exception ex)
         {
-            Log("Nichts ge\u00e4ndert: Das R\u00fcckg\u00e4ngig-Protokoll l\u00e4sst sich nicht schreiben (" + ex.Message + ").");
+            Log(L.T("Nichts ge\u00e4ndert: Das R\u00fcckg\u00e4ngig-Protokoll l\u00e4sst sich nicht schreiben (", "Nothing changed: the undo log cannot be written (") + ex.Message + ").");
             return null;
         }
     }
@@ -2786,7 +2973,7 @@ public class MainForm : Form
             catch (Exception ex)
             {
                 errors++;
-                Log("Fehler bei " + m[0] + ": " + ex.Message);
+                Log(L.T("Fehler bei ", "Error with ") + m[0] + ": " + ex.Message);
             }
             done++;
             if (done % 10 == 0 || done == plan.Count) SetProgress((double)done / plan.Count);
@@ -2806,7 +2993,7 @@ public class MainForm : Form
             catch { }
         }
         if (cacheChanged) SaveHashCache();
-        Log("Fertig: " + ok + " Datei(en) sortiert" + (errors > 0 ? ", " + errors + " Fehler" : "") + ".");
+        Log(L.T("Fertig: ", "Done: ") + ok + L.T(" Datei(en) sortiert", " file(s) sorted") + (errors > 0 ? ", " + errors + L.T(" Fehler", " error(s)") : "") + ".");
     }
 
     void SortByDate()
@@ -2816,7 +3003,7 @@ public class MainForm : Form
         bool inName = chkDateName.Checked, sub = chkSortSub.Checked, video = chkVideo.Checked;
         if (!month && !day && !inName)
         {
-            Log("Bitte Monate oder Tage ankreuzen oder das Datum vor den Dateinamen setzen lassen.");
+            Log(L.T("Bitte Monate oder Tage ankreuzen oder das Datum vor den Dateinamen setzen lassen.", "Please tick months or days, or have the date put in front of the file name."));
             return;
         }
         List<string> roots = GetRoots();
@@ -2827,7 +3014,7 @@ public class MainForm : Form
         foreach (string r in roots) ScanSort(r, r, sub, video, files);
         if (files.Count == 0)
         {
-            Log((video ? "Keine Bilder oder Videos gefunden." : "Keine Bilder gefunden.") + (sub ? "" : " Liegen sie in Unterordnern? Dann \"Auch Unterordner sortieren\" ankreuzen."));
+            Log((video ? L.T("Keine Bilder oder Videos gefunden.", "No images or videos found.") : L.T("Keine Bilder gefunden.", "No images found.")) + (sub ? "" : L.T(" Liegen sie in Unterordnern? Dann \"Auch Unterordner sortieren\" ankreuzen.", " Are they in subfolders? Then tick \"Sort subfolders too\".")));
             return;
         }
 
@@ -2835,21 +3022,21 @@ public class MainForm : Form
         try
         {
             SetProgress(0);
-            Log("Lese das Datum von " + files.Count + " Dateien ...");
+            Log(L.T("Lese das Datum von ", "Reading the date of ") + files.Count + L.T(" Dateien ...", " files ..."));
             List<string[]> plan = PlanSort(files, month, week, day, inName, cmbDate.SelectedIndex == 1, chkVideoDir.Checked);
-            if (plan.Count == 0) { Log("Alles ist schon richtig einsortiert."); return; }
+            if (plan.Count == 0) { Log(L.T("Alles ist schon richtig einsortiert.", "Everything is already sorted correctly.")); return; }
 
             HashSet<string> targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int videos = 0;
             foreach (string[] m in plan) { targets.Add(m[1]); if (IsVideo(m[0])) videos++; }
-            string msg = plan.Count + " von " + files.Count + (video ? " Dateien (davon " + videos + " Videos)" : " Bild(ern)") + " werden " +
-                (month || day ? "in " + targets.Count + " Ordner verschoben" + (inName ? " und umbenannt" : "") : "umbenannt") +
-                ".\n\nBeispiel:\n" + plan[0][0] + "\nwird zu\n" + Path.Combine(plan[0][1], plan[0][2]) +
-                "\n\nAusgew\u00e4hlt" + (sub ? " (mit Unterordnern)" : "") + ":\n" + string.Join("\n", roots.ToArray()) +
-                "\n\nDanach kannst du es mit dem R\u00fcckg\u00e4ngig-Knopf wieder zur\u00fccknehmen. Jetzt starten?";
-            if (MessageBox.Show(this, msg, "Nach Datum sortieren", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            string msg = plan.Count + L.T(" von ", " of ") + files.Count + (video ? L.T(" Dateien (davon ", " files (including ") + videos + L.T(" Videos)", " videos)") : L.T(" Bild(ern)", " image(s)")) + L.T(" werden ", " will be ") +
+                (month || day ? L.T("in ", "moved into ") + targets.Count + L.T(" Ordner verschoben", " folder(s)") + (inName ? L.T(" und umbenannt", " and renamed") : "") : L.T("umbenannt", "renamed")) +
+                L.T(".\n\nBeispiel:\n", ".\n\nExample:\n") + plan[0][0] + L.T("\nwird zu\n", "\nbecomes\n") + Path.Combine(plan[0][1], plan[0][2]) +
+                L.T("\n\nAusgew\u00e4hlt", "\n\nSelected") + (sub ? L.T(" (mit Unterordnern)", " (with subfolders)") : "") + ":\n" + string.Join("\n", roots.ToArray()) +
+                L.T("\n\nDanach kannst du es mit dem R\u00fcckg\u00e4ngig-Knopf wieder zur\u00fccknehmen. Jetzt starten?", "\n\nYou can take it back afterwards with the undo button. Start now?");
+            if (MessageBox.Show(this, msg, L.T("Nach Datum sortieren", "Sort by date"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
-                Log("Abgebrochen.");
+                Log(L.T("Abgebrochen.", "Cancelled."));
                 return;
             }
             MoveSorted(plan);
@@ -2883,13 +3070,13 @@ public class MainForm : Form
             lastFolder = txtFolder.Text;
             return;
         }
-        Log("Bitte einen Ordner hineinziehen (keine einzelnen Dateien).");
+        Log(L.T("Bitte einen Ordner hineinziehen (keine einzelnen Dateien).", "Please drag in a folder (not individual files)."));
     }
 
     void UpdateModeUi()
     {
         bool number = cmbMode.SelectedIndex == 1;
-        lblLen.Text = number ? "Stellen" : "L\u00e4nge";
+        lblLen.Text = number ? L.T("Stellen", "Digits") : L.T("L\u00e4nge", "Length");
         numLen.Maximum = number ? 9 : 32;
         if (numLen.Value > numLen.Maximum) numLen.Value = numLen.Maximum;
     }
@@ -2938,6 +3125,7 @@ public class MainForm : Form
             List<string> lines = new List<string>();
             lines.Add("folder=" + txtFolder.Text);
             lines.Add("theme=" + theme);
+            lines.Add("lang=" + (L.En ? "en" : "de"));
             lines.Add("dup=" + cmbDup.SelectedIndex);
             lines.Add("mode=" + cmbMode.SelectedIndex);
             lines.Add("len=" + (int)numLen.Value);
@@ -3009,6 +3197,7 @@ public class MainForm : Form
         btnNames.Enabled = !busy;
         btnCheck.Enabled = !busy;
         btnSort.Enabled = !busy;
+        btnUpdate.Enabled = !busy;
         if (busy) { btnUndo.Enabled = false; btnUndoRename.Enabled = false; }
         else UpdateUndo();
     }
@@ -3061,7 +3250,7 @@ public class MainForm : Form
             all.Add(folder);
         txtFolder.Text = string.Join(" | ", all.ToArray());
         lastFolder = txtFolder.Text;
-        Log("Ausgew\u00e4hlte Ordner:");
+        Log(L.T("Ausgew\u00e4hlte Ordner:", "Selected folders:"));
         foreach (string f in all) Log("   " + f);
     }
 
@@ -3072,9 +3261,9 @@ public class MainForm : Form
         foreach (string f in SplitFolders(txtFolder.Text))
         {
             if (Directory.Exists(f)) found.Add(Path.GetFullPath(f));
-            else Log("Der Ordner existiert nicht: " + f);
+            else Log(L.T("Der Ordner existiert nicht: ", "The folder does not exist: ") + f);
         }
-        if (found.Count == 0) { Log("Bitte oben einen Ordner ausw\u00e4hlen."); return null; }
+        if (found.Count == 0) { Log(L.T("Bitte oben einen Ordner ausw\u00e4hlen.", "Please select a folder above.")); return null; }
         List<string> roots = new List<string>();
         for (int i = 0; i < found.Count; i++)
         {
@@ -3158,7 +3347,7 @@ public class MainForm : Form
             string path = Path.Combine(dir, name + "_" + code + ext);
             if (!File.Exists(path)) return path;
         }
-        throw new IOException("Kein freier Dateiname gefunden.");
+        throw new IOException(L.T("Kein freier Dateiname gefunden.", "No free file name found."));
     }
 
     // ---------- Hauptfunktion: umbenennen / umwandeln ----------
@@ -3192,7 +3381,7 @@ public class MainForm : Form
         string stored;
         if (folderNames.TryGetValue(dir, out stored) && SanitizeName(stored).Length > 0) return SanitizeName(stored);
         string n = SanitizeName(Path.GetFileName(dir.TrimEnd('\\')));
-        return n.Length > 0 ? n : "Bild";
+        return n.Length > 0 ? n : L.T("Bild", "Image");
     }
 
     void Run()
@@ -3219,20 +3408,20 @@ public class MainForm : Form
                 totalFiles += jb.Files.Count;
             }
         }
-        if (jobs.Count == 0) { Log("Keine neuen Bilder oder Videos gefunden."); return; }
+        if (jobs.Count == 0) { Log(L.T("Keine neuen Bilder oder Videos gefunden.", "No new images or videos found.")); return; }
 
         int videos = 0;
         foreach (Job j in jobs) foreach (string f in j.Files) if (IsVideo(f)) videos++;
-        string msg = totalFiles + " Datei(en)" + (videos > 0 ? " (davon " + videos + " Videos)" : "") + " in " + jobs.Count + " Ordner(n) werden umbenannt";
+        string msg = totalFiles + L.T(" Datei(en)", " file(s)") + (videos > 0 ? L.T(" (davon ", " (including ") + videos + L.T(" Videos)", " videos)") : "") + " in " + jobs.Count + L.T(" Ordner(n) werden umbenannt", " folder(s) will be renamed");
         if (cmbFormat.SelectedIndex != 0)
-            msg += ", Bilder au\u00dferdem in " + (string)cmbFormat.SelectedItem + " umgewandelt (die Originale kommen in den Papierkorb)" +
-                (videos > 0 ? ". Videos und animierte Bilder bekommen nur den neuen Namen" : ". Animierte Bilder (z.B. GIFs) bekommen nur den neuen Namen");
+            msg += L.T(", Bilder au\u00dferdem in ", ", images will also be converted to ") + (string)cmbFormat.SelectedItem + L.T(" umgewandelt (die Originale kommen in den Papierkorb)", " (the originals go to the recycle bin)") +
+                (videos > 0 ? L.T(". Videos und animierte Bilder bekommen nur den neuen Namen", ". Videos and animated images only get the new name") : L.T(". Animierte Bilder (z.B. GIFs) bekommen nur den neuen Namen", ". Animated images (e.g. GIFs) only get the new name"));
         msg += ".";
-        if (roots.Count > 1) msg += "\n\nBetroffen sind alle ausgew\u00e4hlten Ordner:\n" + string.Join("\n", roots.ToArray());
-        msg += "\n\nJeder Ordner bekommt seinen eigenen Namen (\u00e4nderbar \u00fcber \"Namen anpassen\").\n\nDanach kannst du es mit dem R\u00fcckg\u00e4ngig-Knopf wieder zur\u00fccknehmen. Jetzt starten?";
-        if (MessageBox.Show(msg, "Umbenennen", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (roots.Count > 1) msg += L.T("\n\nBetroffen sind alle ausgew\u00e4hlten Ordner:\n", "\n\nThis affects all selected folders:\n") + string.Join("\n", roots.ToArray());
+        msg += L.T("\n\nJeder Ordner bekommt seinen eigenen Namen (\u00e4nderbar \u00fcber \"Namen anpassen\").\n\nDanach kannst du es mit dem R\u00fcckg\u00e4ngig-Knopf wieder zur\u00fccknehmen. Jetzt starten?", "\n\nEach folder gets its own name (can be changed with \"Edit names\").\n\nYou can take it back afterwards with the undo button. Start now?");
+        if (MessageBox.Show(msg, L.T("Umbenennen", "Rename"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
-            Log("Abgebrochen.");
+            Log(L.T("Abgebrochen.", "Cancelled."));
             return;
         }
 
@@ -3271,7 +3460,7 @@ public class MainForm : Form
             if (dir == folder)
             {
                 string own = Path.GetFileName(folder.TrimEnd('\\'));
-                display = "(Hauptordner) " + own;
+                display = L.T("(Hauptordner) ", "(main folder) ") + own;
             }
             else
             {
@@ -3292,8 +3481,8 @@ public class MainForm : Form
             else skipFolders.Add(r[0]);
         }
         SaveConfig();
-        Log("Namen gespeichert (" + active + " von " + dlg.Result.Count + " Ordnern aktiv).");
-        Log("Mit \"Los geht's!\" werden die Bilder jetzt so benannt.");
+        Log(L.T("Namen gespeichert (", "Names saved (") + active + L.T(" von ", " of ") + dlg.Result.Count + L.T(" Ordnern aktiv).", " folders active)."));
+        Log(L.T("Mit \"Los geht's!\" werden die Bilder jetzt so benannt.", "\"Let's go!\" will now rename the images this way."));
     }
 
     void ProcessJobs(List<Job> jobs)
@@ -3336,20 +3525,20 @@ public class MainForm : Form
                             undo.WriteLine("C|" + f + "|" + newPath + "|" + new FileInfo(f).Length);
                             bool r = Recycle(f);
                             Log(oldName + "  ->  " + Path.GetFileName(newPath) + " (" + fmt + ")" +
-                                (r ? "" : "  [Original konnte nicht in den Papierkorb]"));
+                                (r ? "" : L.T("  [Original konnte nicht in den Papierkorb]", "  [original could not be moved to the recycle bin]")));
                         }
                         else
                         {
                             string np = MakeTarget(dir, name, oldExt, mode, len, next);
                             undo.WriteLine("M|" + f + "|" + np);
                             File.Move(f, np);
-                            Log(oldName + "  ->  " + Path.GetFileName(np) + " (nicht umwandelbar, nur umbenannt)");
+                            Log(oldName + "  ->  " + Path.GetFileName(np) + L.T(" (nicht umwandelbar, nur umbenannt)", " (cannot be converted, only renamed)"));
                         }
                     }
                     else
                     {
                         string newPath = MakeTarget(dir, name, oldExt, mode, len, next);
-                        string note = animated ? " (animiert, nur umbenannt)" : "";
+                        string note = animated ? L.T(" (animiert, nur umbenannt)", " (animated, only renamed)") : "";
                         if (strip)
                         {
                             string e = oldExt.ToLowerInvariant();
@@ -3361,12 +3550,12 @@ public class MainForm : Form
                                 using (FileStream fs = new FileStream(newPath, FileMode.CreateNew))
                                     fs.Write(data, 0, data.Length);
                                 bool r = Recycle(f);
-                                note = " (Metadaten entfernt)" + (r ? "" : "  [Original konnte nicht in den Papierkorb]");
+                                note = L.T(" (Metadaten entfernt)", " (metadata removed)") + (r ? "" : L.T("  [Original konnte nicht in den Papierkorb]", "  [original could not be moved to the recycle bin]"));
                             }
                             else
                             {
                                 File.Move(f, newPath);
-                                note = " (Metadaten: bei diesem Format nicht m\u00f6glich)";
+                                note = L.T(" (Metadaten: bei diesem Format nicht m\u00f6glich)", " (metadata: not possible with this format)");
                             }
                         }
                         else
@@ -3381,14 +3570,14 @@ public class MainForm : Form
                 catch (Exception ex)
                 {
                     errors++;
-                    Log("Fehler bei " + oldName + ": " + ex.Message);
+                    Log(L.T("Fehler bei ", "Error with ") + oldName + ": " + ex.Message);
                 }
                 done++;
                 SetProgress((double)done / total);
             }
         }
         Log("");
-        Log("Fertig: " + ok + " von " + total + " Datei(en) bearbeitet.");
+        Log(L.T("Fertig: ", "Done: ") + ok + L.T(" von ", " of ") + total + L.T(" Datei(en) bearbeitet.", " file(s) processed."));
         undo.Close();   // vor SetBusy, weil dort das Protokoll fuer den Rueckgaengig-Knopf gelesen wird
         SetBusy(false);
         if (ok > 0 && errors == 0)
@@ -3675,14 +3864,14 @@ public class MainForm : Form
         List<string> roots = GetRoots();
         if (roots == null) return;
         List<string> files = CollectFiles(roots, true);
-        if (files.Count < 2) { Log("Zu wenige Bilder zum Vergleichen."); return; }
+        if (files.Count < 2) { Log(L.T("Zu wenige Bilder zum Vergleichen.", "Too few images to compare.")); return; }
 
         SetBusy(true);
         SetProgress(0);
-        Log("Berechne Bild-Fingerabdr\u00fccke f\u00fcr " + files.Count + " Bilder (beim ersten Mal dauert das etwas) ...");
+        Log(L.T("Berechne Bild-Fingerabdr\u00fccke f\u00fcr ", "Calculating image fingerprints for ") + files.Count + L.T(" Bilder (beim ersten Mal dauert das etwas) ...", " images (this takes a while the first time) ..."));
         int failed;
         List<ImgInfo> infos = BuildInfos(files, out failed);
-        if (failed > 0) Log(failed + " Bild(er) konnten nicht gelesen werden (z.B. HEIC/WebP ohne Windows-Erweiterung).");
+        if (failed > 0) Log(failed + L.T(" Bild(er) konnten nicht gelesen werden (z.B. HEIC/WebP ohne Windows-Erweiterung).", " image(s) could not be read (e.g. HEIC/WebP without the Windows extension)."));
 
         int n = infos.Count;
         int[] parent = new int[n];
@@ -3733,14 +3922,14 @@ public class MainForm : Form
         SetBusy(false);
         if (groups.Count == 0)
         {
-            Log("Keine \u00e4hnlichen Bilder gefunden.");
+            Log(L.T("Keine \u00e4hnlichen Bilder gefunden.", "No similar images found."));
             return;
         }
 
         int total = groups.Count;
         int imgCount = 0;
         foreach (List<ImgInfo> g in groups) imgCount += g.Count;
-        Log(total + " Gruppe(n) mit insgesamt " + imgCount + " \u00e4hnlichen Bildern gefunden.");
+        Log(total + L.T(" Gruppe(n) mit insgesamt ", " group(s) with a total of ") + imgCount + L.T(" \u00e4hnlichen Bildern gefunden.", " similar images found."));
         if (groups.Count > 80) groups = groups.GetRange(0, 80);
         ShowDupDialog(groups, total, "\u00e4hnlich", false);
     }
@@ -3749,10 +3938,10 @@ public class MainForm : Form
     {
         SetBusy(true);
         SetProgress(0);
-        Log("Berechne Bild-Fingerabdr\u00fccke f\u00fcr " + pool.Count + " Bilder im Ordner ...");
+        Log(L.T("Berechne Bild-Fingerabdr\u00fccke f\u00fcr ", "Calculating image fingerprints for ") + pool.Count + L.T(" Bilder im Ordner ...", " images in the folder ..."));
         int failed;
         List<ImgInfo> infos = BuildInfos(pool, out failed);
-        if (failed > 0) Log(failed + " Bild(er) im Ordner konnten nicht gelesen werden.");
+        if (failed > 0) Log(failed + L.T(" Bild(er) im Ordner konnten nicht gelesen werden.", " image(s) in the folder could not be read."));
         Log("");
 
         int found = 0;
@@ -3764,9 +3953,9 @@ public class MainForm : Form
                 ImgInfo pi = ComputeInfo(pick);
                 if (!pi.HasHash)
                 {
-                    CheckNotes[pick] = "Einfarbiges Bild, die \u00c4hnlichkeitssuche geht hier nicht";
-                    Log("Einfarbiges Bild, \u00c4hnlichkeitssuche nicht m\u00f6glich: " + Path.GetFileName(pick) +
-                        "  (nutze daf\u00fcr \"Exakt\")");
+                    CheckNotes[pick] = L.T("Einfarbiges Bild, die \u00c4hnlichkeitssuche geht hier nicht", "Single-color image, the similarity search does not work here");
+                    Log(L.T("Einfarbiges Bild, \u00c4hnlichkeitssuche nicht m\u00f6glich: ", "Single-color image, similarity search not possible: ") + Path.GetFileName(pick) +
+                        L.T("  (nutze daf\u00fcr \"Exakt\")", "  (use \"Exact\" for this)"));
                     continue;
                 }
                 string pickFull = Path.GetFullPath(pick);
@@ -3790,28 +3979,28 @@ public class MainForm : Form
                     DupHit hit = new DupHit();
                     hit.Pick = pick;
                     hits.Add(hit);
-                    Log("\u00c4HNLICH VORHANDEN: " + Path.GetFileName(pick) + " (" + pi.W + "\u00d7" + pi.H + ")");
+                    Log(L.T("\u00c4HNLICH VORHANDEN: ", "SIMILAR IMAGE EXISTS: ") + Path.GetFileName(pick) + " (" + pi.W + "\u00d7" + pi.H + ")");
                     for (int k = 0; k < matches.Count; k++)
                     {
                         hit.Paths.Add(matches[k].Path);
-                        hit.Notes.Add(dist[k] == 0 ? "sieht gleich aus" : "\u00e4hnlich (Abstand " + dist[k] + ")");
-                        Log("   " + (dist[k] == 0 ? "sieht gleich aus" : "\u00e4hnlich (Abstand " + dist[k] + ")") +
+                        hit.Notes.Add(dist[k] == 0 ? L.T("sieht gleich aus", "looks the same") : L.T("\u00e4hnlich (Abstand ", "similar (distance ") + dist[k] + ")");
+                        Log("   " + (dist[k] == 0 ? L.T("sieht gleich aus", "looks the same") : L.T("\u00e4hnlich (Abstand ", "similar (distance ") + dist[k] + ")") +
                             ": " + matches[k].Path + " (" + matches[k].W + "\u00d7" + matches[k].H + ")");
                     }
                 }
                 else
                 {
-                    Log("Kein \u00e4hnliches Bild: " + Path.GetFileName(pick));
+                    Log(L.T("Kein \u00e4hnliches Bild: ", "No similar image: ") + Path.GetFileName(pick));
                 }
             }
             catch (Exception ex)
             {
-                CheckNotes[pick] = "Das Bild konnte nicht gelesen werden";
-                Log("Konnte nicht gelesen werden: " + Path.GetFileName(pick) + " (" + ex.Message + ")");
+                CheckNotes[pick] = L.T("Das Bild konnte nicht gelesen werden", "The image could not be read");
+                Log(L.T("Konnte nicht gelesen werden: ", "Could not be read: ") + Path.GetFileName(pick) + " (" + ex.Message + ")");
             }
         }
         Log("");
-        Log(found + " von " + picks.Length + " Bild(ern) gibt es schon \u00e4hnlich im Ordner.");
+        Log(found + L.T(" von ", " of ") + picks.Length + L.T(" Bild(ern) gibt es schon \u00e4hnlich im Ordner.", " image(s) already have a similar one in the folder."));
         SetProgress(1);
         SetBusy(false);
         ShowHits(hits, false);
@@ -3868,9 +4057,9 @@ public class MainForm : Form
         string[] picks;
         using (OpenFileDialog ofd = new OpenFileDialog())
         {
-            ofd.Title = "Bilder zum Pr\u00fcfen ausw\u00e4hlen";
+            ofd.Title = L.T("Bilder zum Pr\u00fcfen ausw\u00e4hlen", "Select images to check");
             ofd.Multiselect = true;
-            ofd.Filter = "Bilder|*.jpg;*.jpeg;*.png;*.gif;*.bmp;*.webp;*.heic;*.tif;*.tiff|Alle Dateien|*.*";
+            ofd.Filter = L.T("Bilder|*.jpg;*.jpeg;*.png;*.gif;*.bmp;*.webp;*.heic;*.tif;*.tiff|Alle Dateien|*.*", "Images|*.jpg;*.jpeg;*.png;*.gif;*.bmp;*.webp;*.heic;*.tif;*.tiff|All files|*.*");
             if (ofd.ShowDialog() != DialogResult.OK) return;
             picks = ofd.FileNames;
         }
@@ -3905,7 +4094,7 @@ public class MainForm : Form
     internal void CheckPicks(string[] picks, List<string> roots)
     {
         List<string> pool = CollectFiles(roots, true);
-        if (pool.Count == 0) { Log("Im gew\u00e4hlten Ordner wurden keine Bilder gefunden."); return; }
+        if (pool.Count == 0) { Log(L.T("Im gew\u00e4hlten Ordner wurden keine Bilder gefunden.", "No images were found in the selected folder.")); return; }
         if (cmbDup.SelectedIndex != 0)
         {
             CheckImagesSimilar(picks, pool, Threshold());
@@ -3927,7 +4116,7 @@ public class MainForm : Form
         Dictionary<string, string> hashCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         SetBusy(true);
         SetProgress(0);
-        Log("Pr\u00fcfe " + picks.Length + " Bild(er) gegen " + pool.Count + " Bilder im Ordner ...");
+        Log(L.T("Pr\u00fcfe ", "Checking ") + picks.Length + L.T(" Bild(er) gegen ", " image(s) against ") + pool.Count + L.T(" Bilder im Ordner ...", " images in the folder ..."));
         int found = 0, done = 0;
         List<DupHit> hits = new List<DupHit>();
         foreach (string pick in picks)
@@ -3960,29 +4149,29 @@ public class MainForm : Form
                     DupHit hit = new DupHit();
                     hit.Pick = pick;
                     hits.Add(hit);
-                    Log("DUPLIKAT: " + Path.GetFileName(pick));
+                    Log(L.T("DUPLIKAT: ", "DUPLICATE: ") + Path.GetFileName(pick));
                     foreach (string m in matches)
                     {
-                        Log("   schon vorhanden als: " + m);
+                        Log(L.T("   schon vorhanden als: ", "   already exists as: ") + m);
                         hit.Paths.Add(m);
-                        hit.Notes.Add("identischer Inhalt (Byte f\u00fcr Byte)");
+                        hit.Notes.Add(L.T("identischer Inhalt (Byte f\u00fcr Byte)", "identical content (byte for byte)"));
                     }
                 }
                 else
                 {
-                    Log("Kein Duplikat: " + Path.GetFileName(pick));
+                    Log(L.T("Kein Duplikat: ", "No duplicate: ") + Path.GetFileName(pick));
                 }
             }
             catch (Exception ex)
             {
-                CheckNotes[pick] = "Das Bild konnte nicht gelesen werden";
-                Log("Fehler bei " + Path.GetFileName(pick) + ": " + ex.Message);
+                CheckNotes[pick] = L.T("Das Bild konnte nicht gelesen werden", "The image could not be read");
+                Log(L.T("Fehler bei ", "Error with ") + Path.GetFileName(pick) + ": " + ex.Message);
             }
             done++;
             SetProgress((double)done / picks.Length);
         }
         Log("");
-        Log(found + " von " + picks.Length + " Bild(ern) gibt es schon im Ordner.");
+        Log(found + L.T(" von ", " of ") + picks.Length + L.T(" Bild(ern) gibt es schon im Ordner.", " image(s) already exist in the folder."));
         SetBusy(false);
         ShowHits(hits, true);
     }
@@ -3995,11 +4184,11 @@ public class MainForm : Form
         List<string> roots = GetRoots();
         if (roots == null) return;
         List<string> files = CollectFiles(roots, true);
-        if (files.Count < 2) { Log("Zu wenige Bilder zum Vergleichen."); return; }
+        if (files.Count < 2) { Log(L.T("Zu wenige Bilder zum Vergleichen.", "Too few images to compare.")); return; }
 
         SetBusy(true);
         SetProgress(0);
-        Log("Suche Duplikate in " + files.Count + " Bildern ...");
+        Log(L.T("Suche Duplikate in ", "Searching for duplicates in ") + files.Count + L.T(" Bildern ...", " images ..."));
 
         Dictionary<long, List<string>> bySize = new Dictionary<long, List<string>>();
         foreach (string f in files)
@@ -4060,14 +4249,14 @@ public class MainForm : Form
         SetBusy(false);
         if (groups.Count == 0)
         {
-            Log("Keine Duplikate gefunden.");
+            Log(L.T("Keine Duplikate gefunden.", "No duplicates found."));
             return;
         }
 
         int total = groups.Count;
         int extra = 0;
         foreach (List<ImgInfo> g in groups) extra += g.Count - 1;
-        Log(total + " Gruppe(n) mit exakt gleichen Dateien gefunden (" + extra + " \u00fcberz\u00e4hlige Datei(en)).");
+        Log(total + L.T(" Gruppe(n) mit exakt gleichen Dateien gefunden (", " group(s) of identical files found (") + extra + L.T(" \u00fcberz\u00e4hlige Datei(en)).", " surplus file(s))."));
         if (groups.Count > 80) groups = groups.GetRange(0, 80);
         ShowDupDialog(groups, total, "identisch", false);
     }
@@ -4095,7 +4284,7 @@ public class MainForm : Form
     void ShowDupDialog(List<List<ImgInfo>> groups, int total, string kind, bool checkMode)
     {
         DupForm dlg = new DupForm(groups, total, kind, checkMode, Bg, PanelCol, Accent, Fg, Icon);
-        if (ShowModal(dlg) != DialogResult.OK) { Log("Nichts ge\u00e4ndert."); return; }
+        if (ShowModal(dlg) != DialogResult.OK) { Log(L.T("Nichts ge\u00e4ndert.", "Nothing changed.")); return; }
 
         int moved = 0;
         foreach (string path in dlg.ToRemove)
@@ -4105,9 +4294,9 @@ public class MainForm : Form
                 moved++;
                 if (hashCacheMem != null) hashCacheMem.Remove(path);
             }
-            else Log("Konnte nicht in den Papierkorb: " + path);
+            else Log(L.T("Konnte nicht in den Papierkorb: ", "Could not be moved to the recycle bin: ") + path);
         }
-        Log(moved + " von " + dlg.ToRemove.Count + " Datei(en) in den Papierkorb verschoben.");
+        Log(moved + L.T(" von ", " of ") + dlg.ToRemove.Count + L.T(" Datei(en) in den Papierkorb verschoben.", " file(s) moved to the recycle bin."));
 
         foreach (string[] mv in dlg.Moves)
         {
@@ -4116,21 +4305,21 @@ public class MainForm : Form
             {
                 if (File.Exists(oldFile))
                 {
-                    Log("Nicht ersetzt (das alte Bild konnte nicht entfernt werden): " + Path.GetFileName(oldFile));
+                    Log(L.T("Nicht ersetzt (das alte Bild konnte nicht entfernt werden): ", "Not replaced (the old image could not be removed): ") + Path.GetFileName(oldFile));
                     continue;
                 }
                 if (File.Exists(target))
                 {
-                    Log("Nicht ersetzt (Zieldatei existiert schon): " + target);
+                    Log(L.T("Nicht ersetzt (Zieldatei existiert schon): ", "Not replaced (target file already exists): ") + target);
                     continue;
                 }
                 File.Move(src, target);
                 if (hashCacheMem != null) hashCacheMem.Remove(src);
-                Log("Ersetzt: " + Path.GetFileName(target) + "  <-  " + Path.GetFileName(src) + "   in " + Path.GetDirectoryName(target));
+                Log(L.T("Ersetzt: ", "Replaced: ") + Path.GetFileName(target) + "  <-  " + Path.GetFileName(src) + "   in " + Path.GetDirectoryName(target));
             }
             catch (Exception ex)
             {
-                Log("Ersetzen fehlgeschlagen: " + ex.Message);
+                Log(L.T("Ersetzen fehlgeschlagen: ", "Replacing failed: ") + ex.Message);
             }
         }
         if (hashCacheMem != null) SaveHashCache();
@@ -4166,11 +4355,11 @@ public class MainForm : Form
 
     // ---------- Windows-Rechtsklick-Menue ----------
 
-    internal const string MenuText = "Auf Duplikate pr\u00fcfen";
+    internal static string MenuText { get { return L.T("Auf Duplikate pr\u00fcfen", "Check for duplicates"); } }
 
     static string MenuRoot = "Software\\Classes\\SystemFileAssociations\\";
 
-    internal const string CopyText = "Ausschneiden mit Manager-Settings";
+    internal static string CopyText { get { return L.T("Ausschneiden mit Manager-Settings", "Cut with manager settings"); } }
 
     static string MenuKey(string ext) { return MenuRoot + ext + "\\shell\\ScaarasPicManager"; }
     static string CopyKey(string ext) { return MenuRoot + ext + "\\shell\\ScaarasPicManagerCopy"; }
@@ -4232,8 +4421,8 @@ public class MainForm : Form
 
     internal static string InstalledExe { get { return Path.Combine(InstallDir, "ScaarasPicManager.exe"); } }
 
-    const string InstallText = "Das Programm kommt in einen festen Ordner und ins Startmen\u00fc. Au\u00dferdem bekommen Bilder im Rechtsklick-Men\u00fc die Eintr\u00e4ge \"" + MenuText + "\" und \"" + CopyText + "\". Administratorrechte sind nicht n\u00f6tig.\n\n" +
-        "Entfernen kannst du es jederzeit in den Windows-Einstellungen unter \"Installierte Apps\".";
+    static string InstallText = L.T("Das Programm kommt in einen festen Ordner und ins Startmen\u00fc. Au\u00dferdem bekommen Bilder im Rechtsklick-Men\u00fc die Eintr\u00e4ge \"", "The program is placed in a fixed folder and in the Start menu. Images also get the right-click menu entries \"") + MenuText + L.T("\" und \"", "\" and \"") + CopyText + L.T("\". Administratorrechte sind nicht n\u00f6tig.\n\n", "\". Administrator rights are not needed.\n\n") +
+        L.T("Entfernen kannst du es jederzeit in den Windows-Einstellungen unter \"Installierte Apps\".", "You can remove it at any time in the Windows settings under \"Installed apps\".");
 
     static bool SamePath(string a, string b) { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
 
@@ -4251,10 +4440,10 @@ public class MainForm : Form
         }
         Icon icon = null;
         try { icon = Icon.ExtractAssociatedIcon(me); } catch { }
-        using (SetupForm dlg = new SetupForm(update ? "ScaarasPicManager aktualisieren" : "ScaarasPicManager installieren", update
-            ? "Auf diesem Computer ist schon ein anderer Stand von ScaarasPicManager installiert.\n\nSoll er durch diesen hier ersetzt werden? Deine Einstellungen bleiben erhalten."
-            : "ScaarasPicManager wird jetzt auf diesem Computer installiert.\n\n" + InstallText,
-            null, update ? "Aktualisieren" : "Installieren", update ? "Nicht jetzt" : "Abbrechen", ThemeBg[0], ThemePanel[0], ThemeAccent[0], Fg, icon))
+        using (SetupForm dlg = new SetupForm(update ? L.T("ScaarasPicManager aktualisieren", "Update ScaarasPicManager") : L.T("ScaarasPicManager installieren", "Install ScaarasPicManager"), update
+            ? L.T("Auf diesem Computer ist schon ein anderer Stand von ScaarasPicManager installiert.\n\nSoll er durch diesen hier ersetzt werden? Deine Einstellungen bleiben erhalten.", "A different version of ScaarasPicManager is already installed on this computer.\n\nReplace it with this one? Your settings are kept.")
+            : L.T("ScaarasPicManager wird jetzt auf diesem Computer installiert.\n\n", "ScaarasPicManager will now be installed on this computer.\n\n") + InstallText,
+            null, update ? L.T("Aktualisieren", "Update") : L.T("Installieren", "Install"), update ? L.T("Nicht jetzt", "Not now") : L.T("Abbrechen", "Cancel"), ThemeBg[0], ThemePanel[0], ThemeAccent[0], Fg, icon))
         {
             dlg.StartPosition = FormStartPosition.CenterScreen;
             if (dlg.ShowDialog() != DialogResult.OK)
@@ -4272,7 +4461,7 @@ public class MainForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Das Installieren hat nicht geklappt:\n" + ex.Message, "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(L.T("Das Installieren hat nicht geklappt:\n", "The installation did not work:\n") + ex.Message, "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         return false;
     }
@@ -4290,7 +4479,7 @@ public class MainForm : Form
                 catch { }
             }
             if (!running) return true;
-            if (MessageBox.Show(owner, "Das installierte ScaarasPicManager ist noch offen. Bitte schlie\u00dfe es und klicke dann auf \"Wiederholen\".",
+            if (MessageBox.Show(owner, L.T("Das installierte ScaarasPicManager ist noch offen. Bitte schlie\u00dfe es und klicke dann auf \"Wiederholen\".", "The installed ScaarasPicManager is still open. Please close it and then click \"Retry\"."),
                 "ScaarasPicManager", MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) return false;
         }
     }
@@ -4329,9 +4518,9 @@ public class MainForm : Form
         Icon icon = null;
         try { icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         bool settings;
-        using (SetupForm dlg = new SetupForm("ScaarasPicManager deinstallieren",
-            "ScaarasPicManager von diesem Computer entfernen?\n\nDas Programm, der Startmen\u00fc-Eintrag und die Eintr\u00e4ge im Rechtsklick-Men\u00fc werden entfernt. Deine Bilder und Videos bleiben unver\u00e4ndert.",
-            "Auch Einstellungen und R\u00fcckg\u00e4ngig-Protokoll l\u00f6schen", "Deinstallieren", "Abbrechen",
+        using (SetupForm dlg = new SetupForm(L.T("ScaarasPicManager deinstallieren", "Uninstall ScaarasPicManager"),
+            L.T("ScaarasPicManager von diesem Computer entfernen?\n\nDas Programm, der Startmen\u00fc-Eintrag und die Eintr\u00e4ge im Rechtsklick-Men\u00fc werden entfernt. Deine Bilder und Videos bleiben unver\u00e4ndert.", "Remove ScaarasPicManager from this computer?\n\nThe program, the Start menu entry and the right-click menu entries will be removed. Your images and videos stay unchanged."),
+            L.T("Auch Einstellungen und R\u00fcckg\u00e4ngig-Protokoll l\u00f6schen", "Also delete settings and undo log"), L.T("Deinstallieren", "Uninstall"), L.T("Abbrechen", "Cancel"),
             ThemeBg[0], ThemePanel[0], ThemeAccent[0], Fg, icon))
         {
             dlg.StartPosition = FormStartPosition.CenterScreen;
@@ -4342,11 +4531,11 @@ public class MainForm : Form
         try
         {
             Uninstall(settings);
-            MessageBox.Show("ScaarasPicManager wurde entfernt.", "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(L.T("ScaarasPicManager wurde entfernt.", "ScaarasPicManager has been removed."), "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Das Entfernen hat nicht ganz geklappt:\n" + ex.Message, "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(L.T("Das Entfernen hat nicht ganz geklappt:\n", "The removal did not fully work:\n") + ex.Message, "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         DeleteInstalledExe();
@@ -4363,6 +4552,7 @@ public class MainForm : Form
                 if (File.Exists(Path.Combine(dir, "ScaarasPicManager" + n))) File.Delete(Path.Combine(dir, "ScaarasPicManager" + n));
         }
         CopyForm.CleanUp();
+        CleanUpdate();
         Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false);
     }
 
@@ -4378,6 +4568,150 @@ public class MainForm : Form
         si.CreateNoWindow = true;
         si.UseShellExecute = false;
         System.Diagnostics.Process.Start(si);
+    }
+
+    // ---------- Update von GitHub ----------
+
+    const string ReleaseUrl = "https://api.github.com/repos/scaarar/ScaarasPicManager/releases/latest";
+    const string DownloadStart = "https://github.com/scaarar/ScaarasPicManager/releases/download/";
+    static string UpdateDir = Path.Combine(Path.GetTempPath(), "ScaarasPicManager-Update");
+
+    class Release { public Version Version; public string Url, Sha; }
+
+    class WebLoader : System.Net.WebClient
+    {
+        protected override System.Net.WebRequest GetWebRequest(Uri address)
+        {
+            System.Net.WebRequest r = base.GetWebRequest(address);
+            r.Timeout = 20000;
+            System.Net.HttpWebRequest h = r as System.Net.HttpWebRequest;
+            if (h != null) { h.UserAgent = "ScaarasPicManager"; h.ReadWriteTimeout = 20000; }   // GitHub verlangt einen Programmnamen
+            return r;
+        }
+    }
+
+    // "v1.2" und "1.2.0" sollen gleich viel bedeuten
+    static Version ParseVersion(string text)
+    {
+        Version v;
+        if (!Version.TryParse((text ?? "").Trim().TrimStart('v', 'V'), out v)) return new Version(0, 0, 0, 0);
+        return new Version(v.Major, v.Minor, Math.Max(v.Build, 0), Math.Max(v.Revision, 0));
+    }
+
+    static Release LatestRelease()
+    {
+        System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072;   // TLS 1.2
+        string json;
+        using (WebLoader web = new WebLoader())
+        {
+            web.Encoding = Encoding.UTF8;
+            json = web.DownloadString(ReleaseUrl);
+        }
+        Dictionary<string, object> root = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(json);
+        Release r = new Release();
+        r.Version = ParseVersion(root["tag_name"] as string);
+        foreach (object o in (object[])root["assets"])
+        {
+            Dictionary<string, object> a = (Dictionary<string, object>)o;
+            if ((a["name"] as string) != "ScaarasPicManager.exe") continue;
+            object digest;
+            a.TryGetValue("digest", out digest);
+            r.Url = a["browser_download_url"] as string;
+            r.Sha = digest as string;
+        }
+        return r;
+    }
+
+    // Laedt die neue Exe in einen Zwischenordner. Sie wird nur benutzt, wenn Pruefsumme und Version stimmen.
+    static string DownloadUpdate(Release r)
+    {
+        Directory.CreateDirectory(UpdateDir);
+        string file = Path.Combine(UpdateDir, "ScaarasPicManager.exe");
+        using (WebLoader web = new WebLoader()) web.DownloadFile(r.Url, file);
+        string sha;
+        using (SHA256 h = SHA256.Create())
+        using (FileStream fs = File.OpenRead(file)) sha = "sha256:" + BitConverter.ToString(h.ComputeHash(fs)).Replace("-", "");
+        if (!string.Equals(sha, r.Sha, StringComparison.OrdinalIgnoreCase))
+            throw new Exception(L.T("Die heruntergeladene Datei ist besch\u00e4digt.", "The downloaded file is damaged."));
+        if (ParseVersion(System.Diagnostics.FileVersionInfo.GetVersionInfo(file).FileVersion) != r.Version)
+            throw new Exception(L.T("Die Datei auf GitHub passt nicht zur angegebenen Version.", "The file on GitHub does not match the stated version."));
+        return file;
+    }
+
+    async void CheckUpdate()
+    {
+        if (busyNow) return;
+        bool restart = false;
+        SetBusy(true);
+        btnUpdate.Text = L.T("Suche ...", "Searching ...");
+        try
+        {
+            Release r = await System.Threading.Tasks.Task.Run(() => LatestRelease());
+            if (IsDisposed) return;
+            if (r.Version <= ParseVersion(AppVersion))
+            {
+                MessageBox.Show(this, L.T("Du hast schon die neueste Version (", "You already have the latest version (") + AppVersion + ").", "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            if (r.Url == null || r.Sha == null || !r.Url.StartsWith(DownloadStart, StringComparison.OrdinalIgnoreCase))
+                throw new Exception(L.T("Bei der neuen Version fehlt die Programmdatei.", "The program file is missing from the new version."));
+            string neu = r.Version.ToString(r.Version.Build > 0 ? 3 : 2);
+            using (SetupForm dlg = new SetupForm(L.T("Update gefunden", "Update found"),
+                "Version " + neu + L.T(" ist da. Du hast Version ", " is available. You have version ") + AppVersion + L.T(".\n\nSoll sie jetzt installiert werden? Das Programm schlie\u00dft sich kurz und startet dann neu. Deine Einstellungen bleiben erhalten.", ".\n\nInstall it now? The program closes briefly and then restarts. Your settings are kept."),
+                null, L.T("Jetzt aktualisieren", "Update now"), L.T("Sp\u00e4ter", "Later"), Bg, PanelCol, Accent, Fg, Icon))
+            {
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                if (ShowModal(dlg) != DialogResult.OK) return;
+            }
+            btnUpdate.Text = L.T("Lade herunter ...", "Downloading ...");
+            string file = await System.Threading.Tasks.Task.Run(() => DownloadUpdate(r));
+            if (IsDisposed) return;
+            btnUpdate.Text = L.T("Installiere ...", "Installing ...");
+            // Der Virenschutz prueft die neue Datei beim Start einige Sekunden; das Fenster soll dabei nicht einfrieren
+            await System.Threading.Tasks.Task.Run(() => System.Diagnostics.Process.Start(file, "--update"));
+            restart = true;
+        }
+        catch (Exception ex)
+        {
+            if (IsDisposed) return;
+            bool net = ex is System.Net.WebException;
+            MessageBox.Show(this, (net ? L.T("GitHub ist gerade nicht erreichbar. Bitte pr\u00fcfe deine Internetverbindung und versuche es sp\u00e4ter noch einmal.", "GitHub cannot be reached right now. Please check your internet connection and try again later.") : L.T("Das Update hat nicht geklappt. Es wurde nichts ver\u00e4ndert.", "The update did not work. Nothing was changed."))
+                + "\n\n" + ex.Message, "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                btnUpdate.Text = L.T("Nach Updates suchen", "Check for updates");
+                SetBusy(false);
+            }
+        }
+        if (restart) Close();
+    }
+
+    // Die heruntergeladene neue Exe laeuft hiermit: wartet, bis das alte Programm zu ist, ersetzt es und startet es neu
+    static void RunUpdate()
+    {
+        string me = Application.ExecutablePath;
+        if (SamePath(me, InstalledExe)) return;
+        try
+        {
+            System.Threading.Thread.Sleep(2000);   // das alte Fenster schliesst sich gerade
+            if (!WaitUntilClosed(null)) return;
+            Install(me);
+            SetMenu(true);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(L.T("Das Update hat nicht geklappt:\n", "The update did not work:\n") + ex.Message, "ScaarasPicManager", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        if (File.Exists(InstalledExe)) System.Diagnostics.Process.Start(InstalledExe);
+    }
+
+    // Reste eines frueheren Updates entfernen (klappt es noch nicht, dann beim naechsten Start)
+    static void CleanUpdate()
+    {
+        try { if (Directory.Exists(UpdateDir)) Directory.Delete(UpdateDir, true); } catch { }
     }
 
     // ---------- Bildumwandlung ----------
@@ -4710,7 +5044,10 @@ public class MainForm : Form
         Application.EnableVisualStyles();
         // Aufruf aus dem Rechtsklick-Menue: --check "Bild" oder --copy "Bild"
         if (args.Length == 2 && (args[0] == "--check" || args[0] == "--copy")) { CheckForm.Start(args[1], args[0] == "--copy"); return; }
-        if (RunSetup()) Application.Run(new MainForm());
+        if (args.Length == 1 && args[0] == "--update") { RunUpdate(); return; }
+        if (!RunSetup()) return;
+        CleanUpdate();
+        Application.Run(new MainForm());
     }
 }
 
@@ -4787,7 +5124,7 @@ class CheckForm : Form
         btnMore = MakeBtn(20, panel, fg);
         btnMore.Click += delegate { if (more != null) more(); };
         btnClose = MakeBtn(340, accent, bg);
-        btnClose.Text = "Schlie\u00dfen";
+        btnClose.Text = L.T("Schlie\u00dfen", "Close");
         btnClose.Click += delegate { Close(); };
         AcceptButton = btnClose;
         CancelButton = btnClose;
@@ -4804,7 +5141,7 @@ class CheckForm : Form
 
     protected virtual bool Accepting { get { return true; } }   // nimmt noch weitere Bilder an
 
-    protected virtual string BusyTitle { get { return "Suche Duplikate ..."; } }
+    protected virtual string BusyTitle { get { return L.T("Suche Duplikate ...", "Searching for duplicates ..."); } }
 
     protected Label MakeLabel(Control host, int x, int y, int w, int h, Color color, float size, FontStyle style)
     {
@@ -4850,7 +5187,7 @@ class CheckForm : Form
     protected void ShowProgress()
     {
         title.Text = BusyTitle;
-        sub.Text = "Einen Moment bitte.";
+        sub.Text = L.T("Einen Moment bitte.", "One moment please.");
         bar.Value = 0;
         bar.Visible = true;
         list.Visible = btnMore.Visible = btnClose.Visible = false;
@@ -4896,13 +5233,13 @@ class CheckForm : Form
         string[] picks = pending.ToArray();
         pending.Clear();
         ShowProgress();
-        sub.Text = picks.Length == 1 ? Path.GetFileName(picks[0]) : picks.Length + " Bilder werden gepr\u00fcft";
+        sub.Text = picks.Length == 1 ? Path.GetFileName(picks[0]) : picks.Length + L.T(" Bilder werden gepr\u00fcft", " images are being checked");
         Refresh();
 
         List<string> roots = engine.BeginCheck();
         if (roots == null)
         {
-            ShowDone("Kein Ordner ausgew\u00e4hlt", "W\u00e4hle im Programm oben den Ordner aus, mit dem verglichen werden soll.", 0, "Programm \u00f6ffnen", OpenProgram);
+            ShowDone(L.T("Kein Ordner ausgew\u00e4hlt", "No folder selected"), L.T("W\u00e4hle im Programm oben den Ordner aus, mit dem verglichen werden soll.", "In the program, select the folder to compare with at the top."), 0, L.T("Programm \u00f6ffnen", "Open program"), OpenProgram);
             return;
         }
         List<DupHit> hits = null;
@@ -4911,7 +5248,7 @@ class CheckForm : Form
         running = true;
         try { engine.CheckPicks(picks, roots); }
         finally { running = false; }
-        if (hits == null) ShowDone("Pr\u00fcfung nicht m\u00f6glich", engine.LogText, 0, "Programm \u00f6ffnen", OpenProgram);
+        if (hits == null) ShowDone(L.T("Pr\u00fcfung nicht m\u00f6glich", "Check not possible"), engine.LogText, 0, L.T("Programm \u00f6ffnen", "Open program"), OpenProgram);
         else ShowResult(picks, hits, exact, roots);
     }
 
@@ -4934,14 +5271,14 @@ class CheckForm : Form
         foreach (string p in picks) y += AddRow(p, Find(hits, p), y, w) + 8;
 
         string head;
-        if (picks.Length > 1) head = hits.Count == 0 ? "Keine Duplikate gefunden" : hits.Count + " von " + picks.Length + " Bildern gibt es schon";
-        else if (hits.Count > 0) head = exact ? "Duplikat gefunden!" : "\u00c4hnliches Bild gefunden!";
-        else head = engine.CheckNotes.Count > 0 ? "Pr\u00fcfung nicht m\u00f6glich" : "Kein Duplikat gefunden";
-        ShowDone(head, "Verglichen mit: " + string.Join(", ", roots.ToArray()) + "\nSuchart: " + engine.DupModeText, total,
-            hits.Count > 0 ? "Vergleichen ..." : null, delegate
+        if (picks.Length > 1) head = hits.Count == 0 ? L.T("Keine Duplikate gefunden", "No duplicates found") : hits.Count + L.T(" von ", " of ") + picks.Length + L.T(" Bildern gibt es schon", " images already exist");
+        else if (hits.Count > 0) head = exact ? L.T("Duplikat gefunden!", "Duplicate found!") : L.T("\u00c4hnliches Bild gefunden!", "Similar image found!");
+        else head = engine.CheckNotes.Count > 0 ? L.T("Pr\u00fcfung nicht m\u00f6glich", "Check not possible") : L.T("Kein Duplikat gefunden", "No duplicate found");
+        ShowDone(head, L.T("Verglichen mit: ", "Compared with: ") + string.Join(", ", roots.ToArray()) + L.T("\nSuchart: ", "\nSearch type: ") + engine.DupModeText, total,
+            hits.Count > 0 ? L.T("Vergleichen ...", "Compare ...") : null, delegate
             {
                 string done = engine.Compare(hits, exact, this);
-                if (done.Length > 0 && done != "Nichts ge\u00e4ndert.") ShowDone("Erledigt", done, 0, null, null);
+                if (done.Length > 0 && done != L.T("Nichts ge\u00e4ndert.", "Nothing changed.")) ShowDone(L.T("Erledigt", "Done"), done, 0, null, null);
             });
     }
 
@@ -4985,10 +5322,10 @@ class CheckForm : Form
         if (hit != null)
         {
             state.ForeColor = Gold;
-            state.Text = "Gibt es schon " + (hit.Paths.Count == 1 ? "hier:" : "an " + hit.Paths.Count + " Stellen:");
+            state.Text = L.T("Gibt es schon ", "Already exists ") + (hit.Paths.Count == 1 ? L.T("hier:", "here:") : L.T("an ", "in ") + hit.Paths.Count + L.T(" Stellen:", " places:"));
         }
         else if (engine.CheckNotes.TryGetValue(pick, out note)) { state.ForeColor = muted; state.Text = note; }
-        else state.Text = "Kein Duplikat vorhanden";
+        else state.Text = L.T("Kein Duplikat vorhanden", "No duplicate exists");
 
         if (hit != null)
         {
@@ -5000,12 +5337,12 @@ class CheckForm : Form
                 l.Text = path;
                 tips.SetToolTip(l, path + "\n" + hit.Notes[i]);
                 Label show = MakeLabel(row, w - 116, ly, 106, 20, accent, 9, FontStyle.Underline);
-                show.Text = "Im Ordner zeigen";
+                show.Text = L.T("Im Ordner zeigen", "Show in folder");
                 show.Cursor = Cursors.Hand;
                 show.Click += delegate { MainForm.ShowInExplorer(path); };
             }
             if (hit.Paths.Count > MaxPaths)
-                MakeLabel(row, 90, ly, w - 104, 20, muted, 9, FontStyle.Regular).Text = "und " + (hit.Paths.Count - MaxPaths) + " weitere, siehe \"Vergleichen\"";
+                MakeLabel(row, 90, ly, w - 104, 20, muted, 9, FontStyle.Regular).Text = L.T("und ", "and ") + (hit.Paths.Count - MaxPaths) + L.T(" weitere, siehe \"Vergleichen\"", " more, see \"Compare\"");
         }
         list.Controls.Add(row);
         return row.Height;
@@ -5087,7 +5424,11 @@ class CheckForm : Form
         {
             try { if (mutex.WaitOne(150)) break; }
             catch (System.Threading.AbandonedMutexException) { break; }
-            if (Send(path, copy ? MainForm.CopyText : MainForm.MenuText)) return;
+            string name = copy ? MainForm.CopyText : MainForm.MenuText;
+            L.En = !L.En;
+            string other = copy ? MainForm.CopyText : MainForm.MenuText;
+            L.En = !L.En;
+            if (Send(path, name) || Send(path, other)) return;
         }
         CheckForm form = copy ? new CopyForm(delegate { mutex.ReleaseMutex(); }) : new CheckForm();
         form.Enqueue(path);
@@ -5163,7 +5504,7 @@ class CopyForm : CheckForm
     }
 
     protected override bool Accepting { get { return collecting; } }
-    protected override string BusyTitle { get { return "Bilder werden vorbereitet ..."; } }
+    protected override string BusyTitle { get { return L.T("Bilder werden vorbereitet ...", "Preparing images ..."); } }
     protected override bool ShowWithoutActivation { get { return true; } }
 
     protected override void SetVisibleCore(bool value)
@@ -5271,7 +5612,7 @@ class CopyForm : CheckForm
                 ShowProgress();
                 Show();
             }
-            sub.Text = "Danach kannst du sie einf\u00fcgen. (" + done + " von " + sources.Count + ")";
+            sub.Text = L.T("Danach kannst du sie einf\u00fcgen. (", "You can paste them afterwards. (") + done + L.T(" von ", " of ") + sources.Count + ")";
             bar.Value = (double)done / sources.Count;
             return;
         }
@@ -5307,7 +5648,7 @@ class CopyForm : CheckForm
     bool PutOnClipboard()
     {
         running = false;
-        if (!ready.Exists(delegate(Item it) { return it.Ready != null; })) return Failed("Die Bilder lassen sich nicht lesen.");
+        if (!ready.Exists(delegate(Item it) { return it.Ready != null; })) return Failed(L.T("Die Bilder lassen sich nicht lesen.", "The images cannot be read."));
         try { Clipboard.SetDataObject(data, false, 20, 100); }
         catch (Exception ex) { return Failed(ex.Message); }
         return onClipboard = true;
@@ -5316,7 +5657,7 @@ class CopyForm : CheckForm
     bool Failed(string why)
     {
         timer.Stop();
-        MessageBox.Show("Das Ausschneiden hat nicht geklappt:\n" + why, MainForm.CopyText, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        MessageBox.Show(L.T("Das Ausschneiden hat nicht geklappt:\n", "Cutting did not work:\n") + why, MainForm.CopyText, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         return false;
     }
 
