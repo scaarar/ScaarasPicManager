@@ -1,6 +1,6 @@
 # 🐾 ScaarasPicManager
 
-**Ordnung für deine Bildersammlung – kostenlos für Windows 10 und 11, auf Deutsch**
+**Ordnung für deine Bildersammlung – kostenlos für Windows 10 und 11, auf Deutsch und Englisch**
 
 ### [⬇️ Programm herunterladen](../../releases/latest)
 
@@ -17,6 +17,7 @@
 - 🖱️ **Rechtsklick-Menü:** Bilder direkt in Windows prüfen oder mit deinen Einstellungen ausschneiden und einfügen
 - ↩️ **Rückgängig:** Umbenennen, Umwandeln und Sortieren lassen sich zurücknehmen
 - 🎨 **5 Farben:** such dir deine an der Tatze aus
+- 🌍 **Deutsch und Englisch:** mit den Flaggen oben im Fenster umschalten
 
 ![Funktionen](bilder/Funktionen.png)
 
@@ -27,7 +28,7 @@
 
 Windows kann beim ersten Start warnen, weil das Programm keine gekaufte Signatur hat. Dann auf „Weitere Informationen“ und „Trotzdem ausführen“ klicken.
 
-**Update:** ScaarasPicManager schließen, die neue `ScaarasPicManager.exe` starten und auf **Aktualisieren** klicken.
+**Update:** Unten im Fenster auf **Nach Updates suchen** klicken. Wenn du noch 1.1 oder älter hast: ScaarasPicManager schließen, die neue `ScaarasPicManager.exe` starten und auf **Aktualisieren** klicken.
 
 **Entfernen:** in Windows unter „Installierte Apps“.
 
